@@ -1,0 +1,10 @@
+node_modules/
+coverage/
+.kaira-audit/
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+.env
+.env.*
+!.env.example
