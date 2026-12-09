@@ -1,0 +1,12 @@
+Commercial License — <COMPANY_NAME> Enterprise Edition
+
+Copyright (c) [yyyy] <COPYRIGHT_HOLDER>
+All rights reserved.
+
+This software and associated documentation files (the "Enterprise Edition")
+are proprietary and confidential to <COMPANY_NAME>. Unless you have executed
+a separate written commercial license agreement with <COMPANY_NAME>, no rights
+are granted to use, copy, modify, merge, publish, distribute, sublicense, or
+sell copies of the Enterprise Edition.
+
+For commercial licensing inquiries, contact: <licensing@example.com>

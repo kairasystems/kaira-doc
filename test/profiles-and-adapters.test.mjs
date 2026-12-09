@@ -472,7 +472,11 @@ describe('doctor and check CLI wiring for Slice 4', () => {
         JSON.stringify({ mode: 'oss', tier: 1, languages: ['rust'] }),
         'utf8',
       );
-      fs.writeFileSync(path.join(dir, 'LICENSE'), 'MIT\n', 'utf8');
+      fs.writeFileSync(
+        path.join(dir, 'LICENSE'),
+        fs.readFileSync(path.resolve(import.meta.dirname, '../LICENSE'), 'utf8'),
+        'utf8',
+      );
       fs.writeFileSync(path.join(dir, 'SECURITY.md'), '# Security\n', 'utf8');
       fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), '# Changelog\n', 'utf8');
 

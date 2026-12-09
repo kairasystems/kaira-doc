@@ -33,9 +33,48 @@ function assertStringArray(value, fieldName) {
   }
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateLicenseRules(licenseRules) {
+  if (licenseRules === undefined) {
+    return;
+  }
+  if (!isPlainObject(licenseRules)) {
+    throw new ConfigError('Config field "rules.license" must be a plain object.');
+  }
+
+  for (const flag of ['allowNonOsiInOss', 'requireNotice', 'manifestParity']) {
+    if (licenseRules[flag] !== undefined && typeof licenseRules[flag] !== 'boolean') {
+      throw new ConfigError(`Config field "rules.license.${flag}" must be a boolean.`);
+    }
+  }
+
+  if (
+    licenseRules.expected !== undefined &&
+    (typeof licenseRules.expected !== 'string' || !licenseRules.expected.trim())
+  ) {
+    throw new ConfigError('Config field "rules.license.expected" must be a non-empty string.');
+  }
+
+  if (licenseRules.multiArtifactPaths !== undefined) {
+    if (!isPlainObject(licenseRules.multiArtifactPaths)) {
+      throw new ConfigError('Config field "rules.license.multiArtifactPaths" must be a plain object.');
+    }
+    for (const [prefix, expr] of Object.entries(licenseRules.multiArtifactPaths)) {
+      if (!prefix.trim() || typeof expr !== 'string' || !expr.trim()) {
+        throw new ConfigError(
+          'Config field "rules.license.multiArtifactPaths" must map non-empty directory prefixes to non-empty SPDX expressions.',
+        );
+      }
+    }
+  }
+}
+
 /** Validate and merge raw configuration with DEFAULT_CONFIG. */
 export function validateConfig(raw) {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+  if (!isPlainObject(raw)) {
     throw new ConfigError('Configuration must be a JSON object.');
   }
 
@@ -69,7 +108,7 @@ export function validateConfig(raw) {
     }
   }
 
-  if (merged.rules === null || typeof merged.rules !== 'object' || Array.isArray(merged.rules)) {
+  if (!isPlainObject(merged.rules)) {
     throw new ConfigError('Config field "rules" must be a plain object.');
   }
 
@@ -81,6 +120,8 @@ export function validateConfig(raw) {
       throw new ConfigError(`Config field "${label}" must be a non-empty string.`);
     }
   }
+
+  validateLicenseRules(merged.rules.license);
 
   return {
     mode: merged.mode,

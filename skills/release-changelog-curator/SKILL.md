@@ -32,7 +32,7 @@ Draft dual-audience changelogs and release notes from verified Git/PR history wh
    - Follow [Changelog Template](../../templates/root/CHANGELOG.md) (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`).
    - For breaking or retiring interfaces, draft a record using [Deprecation Template](../../templates/records/deprecation.md).
    - For `commercial` / `open-core` external notes, write customer-facing release notes to a separate redacted surface.
-3. **Verify leak & link gates:** Run `doc-guard check` to verify `bannedTerms`, internal hostname/ticket leak checks, and relative link integrity.
+3. **Verify leak, license & link gates:** Verify `NOTICE` and license metadata updates alongside `[OSS]`/`[Enterprise]` honesty, then run `doc-guard check` for leak and link integrity.
 
 ## Sibling Ecosystem Handoffs
 

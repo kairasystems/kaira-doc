@@ -8,8 +8,8 @@
   },
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Run doc-guard check on this repository and summarize any governance or doc findings",
+    "Run doc-guard check on this repository and summarize any governance, license, or doc findings",
     "Bootstrap documentation and governance baselines for this repository using repo-bootstrapper",
-    "Author or supersede an Architecture Decision Record with adr-architect"
+    "Select a purpose-matched software or multi-artifact license using license-advisor"
   ]
 }

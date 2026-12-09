@@ -1,6 +1,6 @@
 # ADR-0002: Skill Set Topology, Invocation Budget & Multi-Client Packaging
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0007](../0007-seven-skill-topology-and-licensing.md)
 - **Date:** 2026-12-09 · **Deciders:** Repository Owner (HITL Frontier Grill) · **Supersedes:** None
 
 ## Context & Decision Drivers

@@ -24,6 +24,7 @@ Author and refactor product learning and usage documentation (`docs/`) with stri
 - **Do NOT file operational runbooks as how-to guides:** Runbooks belong in `docs/runbooks/` with `record_type: runbook`, `audience: internal`, `alert_ids`, and drill timestamps.
 - **Do NOT edit production application code** outside verified documentation examples or doc-test fixtures.
 - **Never scaffold empty quadrant folders:** At Tier 1, keep flat `docs/*.md`; at Tier 2+, create `docs/{tutorials,how-to,reference,explanation}/` only when populated with at least one page.
+- **Honor license honesty & boundaries:** Follow [Multi-Artifact Matrix](../../references/licensing/multi-artifact-matrix.md) for code-vs-docs boundaries (`CC-BY-4.0` vs. docs-as-code) and never label source-available or open-weights docs as `"open source"`.
 
 ## Workflow
 

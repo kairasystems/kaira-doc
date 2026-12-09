@@ -159,6 +159,50 @@ function safeDecodeUri(segment) {
   }
 }
 
+const ADR_FILE_RE = /^\d{4}-[a-z0-9-]+\.md$/i;
+
+function resolveSupersededAdrFallback(adrRoot, candidatePath) {
+  if (path.dirname(candidatePath) !== adrRoot) return null;
+  const base = path.basename(candidatePath);
+  if (!ADR_FILE_RE.test(base)) return null;
+  const archived = path.join(adrRoot, 'superseded', base);
+  return fs.existsSync(archived) ? archived : null;
+}
+
+function resolveLinkTarget(cwd, posix, absFile, decodedPath) {
+  const resolvedTarget = decodedPath.startsWith('/')
+    ? resolveContainedPath(cwd, decodedPath.slice(1))
+    : resolveContainedPath(cwd, decodedPath, path.dirname(absFile));
+
+  if (!resolvedTarget) {
+    return { escaped: true, target: null };
+  }
+  if (fs.existsSync(resolvedTarget)) {
+    return { escaped: false, target: resolvedTarget };
+  }
+
+  const adrRoot = path.join(cwd, 'docs', 'adr');
+  const supersededTarget = resolveSupersededAdrFallback(adrRoot, resolvedTarget);
+  if (supersededTarget) {
+    return { escaped: false, target: supersededTarget };
+  }
+
+  if (posix.startsWith('docs/adr/superseded/') && !decodedPath.startsWith('/')) {
+    const fromAdrRoot = resolveContainedPath(cwd, decodedPath, path.dirname(path.dirname(absFile)));
+    if (fromAdrRoot) {
+      if (fs.existsSync(fromAdrRoot)) {
+        return { escaped: false, target: fromAdrRoot };
+      }
+      const archivedFromAdrRoot = resolveSupersededAdrFallback(adrRoot, fromAdrRoot);
+      if (archivedFromAdrRoot) {
+        return { escaped: false, target: archivedFromAdrRoot };
+      }
+    }
+  }
+
+  return { escaped: false, target: null };
+}
+
 /** Check relative Markdown links and heading anchors across targetFiles. */
 export function checkLinks({ cwd, targetFiles }) {
   const findings = [];
@@ -211,11 +255,9 @@ export function checkLinks({ cwd, targetFiles }) {
         continue;
       }
 
-      const resolvedTarget = decodedPath.startsWith('/')
-        ? resolveContainedPath(cwd, decodedPath.slice(1))
-        : resolveContainedPath(cwd, decodedPath, path.dirname(absFile));
+      const { escaped, target: resolvedTarget } = resolveLinkTarget(cwd, posix, absFile, decodedPath);
 
-      if (!resolvedTarget) {
+      if (escaped) {
         findings.push(
           createFinding({
             ruleId: 'docs/broken-link',
@@ -230,7 +272,7 @@ export function checkLinks({ cwd, targetFiles }) {
         continue;
       }
 
-      if (!fs.existsSync(resolvedTarget)) {
+      if (!resolvedTarget) {
         findings.push(
           createFinding({
             ruleId: 'docs/broken-link',

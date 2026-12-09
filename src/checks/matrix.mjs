@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding } from '../findings.mjs';
 
-const LICENSE_VARIANTS = ['LICENSE', 'LICENSE.md', 'LICENSE.txt'];
+export const LICENSE_VARIANTS = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'COPYING'];
 
 const fileSpec = (filePath) => ({
   label: filePath,

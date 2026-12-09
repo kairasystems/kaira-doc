@@ -31,7 +31,7 @@ Scaffold right-sized documentation and repository governance baselines tailored 
 1. **Detect languages & baseline:** Review [Detection Rules](../../references/detection.md) and run `doc-guard doctor --format json`.
 2. **Initialize config:** Run `doc-guard init --mode <oss|commercial|open-core> --tier <1|2|3>` (pass `--force` only after explicit human approval).
 3. **Scaffold only required Tier × Mode artifacts** from `templates/`:
-   - Tier 1 root files: [README](../../templates/root/README.md), [SECURITY](../../templates/root/SECURITY.md), [CHANGELOG](../../templates/root/CHANGELOG.md) (`oss`/`open-core` also confirm an OSI `LICENSE`).
+   - Tier 1 root files: [README](../../templates/root/README.md), [SECURITY](../../templates/root/SECURITY.md), [CHANGELOG](../../templates/root/CHANGELOG.md) (for `LICENSE` + DCO/CLA selection, delegate to `license-advisor` instead of ad-hoc prompts).
    - Tier 2+ additions: [CONTRIBUTING](../../templates/root/CONTRIBUTING.md), [SUPPORT](../../templates/root/SUPPORT.md), [CODEOWNERS](../../templates/governance/CODEOWNERS) (or [areas.yaml](../../templates/governance/areas.yaml) + [compile-codeowners.mjs](../../templates/scripts/compile-codeowners.mjs)), starter [Tutorial](../../templates/diataxis/tutorial.md), and [ADR Template](../../templates/records/adr.md) via `doc-guard adr new`.
 4. **Keep `AGENTS.md` tiny & static:** Include only non-inferable build/verify commands, protected boundaries, and static navigation pointers.
 5. **Verify:** Run `doc-guard check` and confirm `0` errors.

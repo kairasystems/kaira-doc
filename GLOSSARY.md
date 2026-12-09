@@ -124,3 +124,39 @@ The hard separation between **Internal Engineering Planes** (incident runbooks, 
 
 - **Boundary:** In AI-assisted and open-core workflows, conditional formatting inside a public repository file is **not** a security boundary because raw repository trees and AI context windows can still read excluded blocks. Sensitive internal artifacts belong in access-restricted private repositories or isolated portals, reinforced by automated leak-scanning gates.
 - **Counter-example:** Keeping production incident playbooks or unredacted security-ticket IDs inside hidden comment blocks of a public documentation repository.
+
+---
+
+## 11. Three-Tier Openness Taxonomy
+
+The legal and governance classification separating **OSI Open Source** (licenses compliant with the Open Source Definition, permitting unrestricted commercial use, modification, and redistribution), **Source-Available / Fair Source** (licenses exposing readable source code while restricting hosting, commercial scale, fields of use, or conversion dates), and **Proprietary** (all-rights-reserved or custom commercial terms).
+
+- **Boundary:** Only OSI-approved licenses qualify as open source; source-available and ethical-source terms must never be marketed or configured as open source, and permissive Boost (`BSL-1.0`) is distinct from source-available Business Source (`BUSL-1.1`).
+- **Counter-example:** Labeling a repository as open source in its landing page or repository configuration while distributing its code under a Business Source or Fair Source license.
+
+---
+
+## 12. Obligation Trigger Boundary
+
+The exact legal threshold at which a license's reciprocity, patent, or attribution duties activate: **internal use**, **binary or source distribution**, **library linking**, or **network service interaction** (such as network copyleft triggered by SaaS execution).
+
+- **Boundary:** Standard distribution-triggered copyleft does not activate on unmodified network-only SaaS use, whereas network-copyleft licenses activate reciprocity across remote network interaction—including internal tools exposed to users over a network.
+- **Counter-example:** Assuming standard copyleft licenses apply to hosted SaaS APIs, or treating network-copyleft code as obligation-free simply because binaries are never shipped to customers.
+
+---
+
+## 13. Copyright Ownership & Relicensing Authority (DCO vs. CLA)
+
+The distinction between **Developer Certificate of Origin (DCO)**—a contributor's attestation that they have the right to submit code under the project's existing inbound license—and a **Contributor License Agreement (CLA)** or **IP Assignment**, which grants the maintainer broad rights required for future relicensing or commercial dual-licensing.
+
+- **Boundary:** Relicensing or dual-licensing a codebase requires authorization from 100% of copyright holders (or CLA/assignment coverage); previously released open-source versions remain permanently forkable under their original license regardless of future license changes.
+- **Counter-example:** Adopting a DCO sign-off workflow with the expectation that the project owner can later convert the codebase to a proprietary or source-available license without re-obtaining contributor consent.
+
+---
+
+## 14. SPDX Expression Algebra
+
+The formal grammar for composing standardized license identifiers using **disjunctive dual-licensing (`OR`)**, **conjunctive multi-part licensing (`AND`)**, **exception pairing (`WITH`)**, and explicit version qualifiers (`-only` vs. `-or-later`) rather than deprecated bare family identifiers.
+
+- **Boundary:** Dual-licensed artifacts giving downstream recipients a choice must use `OR`, whereas `AND` obligates every recipient to satisfy all listed licenses simultaneously; content-only dedications lacking patent grants do not belong on software code manifests.
+- **Counter-example:** Writing `Apache-2.0 AND MIT` in a package manifest when intending to offer users a choice between `Apache-2.0 OR MIT`, or specifying a deprecated bare GNU identifier without `-only` or `-or-later`.

@@ -30,7 +30,7 @@ Perform deterministic, **read-only** verification of documentation drift, freshn
 2. **Run branch-scoped verification:** Execute:
    - `doc-guard check --base <base-ref> --format json` (escalates freshness warnings to errors only on touched files and enforces `Accepted` ADR body immutability).
    - For scheduled repo-wide freshness audits, run `doc-guard check --strict-freshness`.
-3. **Report prioritized findings:** Group results by severity (`error`, `warning`, `skipped`), citing exact `ruleId`, `file`, `line`, and remediation.
+3. **Report prioritized findings:** Group results by severity (`error`, `warning`, `skipped`), citing exact `ruleId`, `file`, `line`, and remediation (including `doc-guard` `license/*` findings; delegate transitive SCA and per-file SPDX crawling to `kaira-audit scan --profile deep`).
 
 ## Sibling Ecosystem Handoffs
 

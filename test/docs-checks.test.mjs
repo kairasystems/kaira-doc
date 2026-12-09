@@ -546,6 +546,45 @@ describe('relative link and heading-anchor checks', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('resolves links to and inside immutable superseded ADRs while still flagging genuine missing links', () => {
+    const dir = makeTempDir();
+    try {
+      writeDoc(dir, 'GLOSSARY.md', '# Glossary\n');
+      writeDoc(dir, 'docs/adr/0001-first.md', '# ADR-0001: First\n');
+      writeDoc(
+        dir,
+        'docs/adr/0003-active.md',
+        '# ADR-0003: Active\n\nSee [ADR-0002](0002-old.md).\n',
+      );
+      writeDoc(
+        dir,
+        'docs/adr/superseded/0002-old.md',
+        [
+          '# ADR-0002: Old',
+          '',
+          '- [Glossary](../../GLOSSARY.md)',
+          '- [First](0001-first.md)',
+          '- [Broken](../nonexistent.md)',
+          '',
+        ].join('\n'),
+      );
+
+      const findings = checkLinks({
+        cwd: dir,
+        targetFiles: [
+          'docs/adr/0003-active.md',
+          'docs/adr/superseded/0002-old.md',
+        ],
+      });
+      assert.equal(findings.length, 1);
+      assert.equal(findings[0].ruleId, 'docs/broken-link');
+      assert.equal(findings[0].file, 'docs/adr/superseded/0002-old.md');
+      assert.equal(findings[0].line, 5);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('Tier x Mode artifact presence matrix', () => {
@@ -740,7 +779,11 @@ describe('doc-guard check Slice 2 end-to-end integration', () => {
       assert.equal(ruleIds.has('docs/frontmatter-missing'), true);
 
       writeDoc(dir, 'README.md', '# App\n\nSee [Guide](docs/guide.md#guide).\n');
-      writeDoc(dir, 'LICENSE', 'MIT\n');
+      writeDoc(
+        dir,
+        'LICENSE',
+        fs.readFileSync(path.resolve(import.meta.dirname, '../LICENSE'), 'utf8'),
+      );
       writeDoc(dir, 'SECURITY.md', '# Security\n');
       writeDoc(dir, 'CHANGELOG.md', '# Changelog\n');
       writeDoc(dir, 'docs/guide.md', '---\ndiataxis: tutorial\n---\n# Guide\n');

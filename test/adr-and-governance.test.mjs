@@ -872,9 +872,25 @@ describe('doc-guard check Slice 3 end-to-end integration', () => {
       cfg.rules = { internalTicketPrefixes: ['OPS-'] };
       fs.writeFileSync(cfgPath, `${JSON.stringify(cfg, null, 2)}\n`, 'utf8');
 
-      for (const f of ['README.md', 'LICENSE', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'SUPPORT.md', 'GOVERNANCE.md', 'ARCHITECTURE.md', 'SECURITY.md', 'CHANGELOG.md']) {
+      for (const f of ['README.md', 'CODE_OF_CONDUCT.md', 'SUPPORT.md', 'GOVERNANCE.md', 'ARCHITECTURE.md', 'SECURITY.md', 'CHANGELOG.md']) {
         fs.writeFileSync(path.join(dir, f), `# ${f}\n`, 'utf8');
       }
+      fs.writeFileSync(
+        path.join(dir, 'CONTRIBUTING.md'),
+        '# Contributing\n\nAll commits require DCO Signed-off-by.\n',
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'LICENSE'),
+        fs.readFileSync(path.join(REPO_ROOT, 'LICENSE'), 'utf8'),
+        'utf8',
+      );
+      fs.mkdirSync(path.join(dir, 'ee'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'ee', 'LICENSE'),
+        'Commercial Enterprise Edition License\nCopyright (c) 2026 Example Corp. All rights reserved.\n',
+        'utf8',
+      );
 
       await runCli(['adr', 'new', 'Initial', '--status', 'Accepted', '--date', '2026-12-09'], {
         cwd: dir,

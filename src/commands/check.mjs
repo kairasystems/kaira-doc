@@ -24,6 +24,7 @@ import { checkFrontmatter, checkDiataxisFolders } from '../checks/frontmatter.mj
 import { checkFreshness } from '../checks/freshness.mjs';
 import { checkLinks } from '../checks/links.mjs';
 import { checkMatrix } from '../checks/matrix.mjs';
+import { checkLicense } from '../checks/license.mjs';
 import { checkAdr } from '../checks/adr.mjs';
 import { checkAdvisory } from '../checks/advisory.mjs';
 import { checkCodeowners } from '../checks/codeowners.mjs';
@@ -153,7 +154,7 @@ export async function runCheckCommand(
       checkWorkflows,
       checkLeaks,
     ],
-    repoChecks = [checkMatrix, checkDiataxisFolders, checkAdr, checkCodeowners, checkCompliance],
+    repoChecks = [checkMatrix, checkLicense, checkDiataxisFolders, checkAdr, checkCodeowners, checkCompliance],
   },
 ) {
   const format = options.format ?? 'text';

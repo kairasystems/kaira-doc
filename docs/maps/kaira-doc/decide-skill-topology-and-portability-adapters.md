@@ -2,7 +2,7 @@
 
 - **Type:** `grill` (HITL)
 - **Status:** Decided (2026-12-09)
-- **Output Target:** `docs/adr/0002-skill-topology-and-packaging.md`
+- **Output Target:** `docs/adr/superseded/0002-skill-topology-and-packaging.md`
 
 ## Context
 
@@ -25,7 +25,7 @@ Survey 1 confirmed `agy plugin validate --strict --json` accepts `skills/<name>/
 
 ## Resolution
 
-Locked in [ADR-0002: Skill Set Topology, Invocation Budget & Multi-Client Packaging](../../adr/0002-skill-topology-and-packaging.md):
+Locked in [ADR-0002: Skill Set Topology, Invocation Budget & Multi-Client Packaging](../../adr/superseded/0002-skill-topology-and-packaging.md):
 
 - **Skill Topology & Invocation Budget (Shape 1 + Hybrid Split):** 6 specialized skills — 2 model-invoked (`diataxis-doc-writer`, `docs-drift-auditor`, ~200 tokens total) and 4 user-invoked with `disable-model-invocation: true` (`repo-bootstrapper`, `adr-architect`, `release-changelog-curator`, `repo-security-hardener`, `0` background tokens).
 - **Always-On Rule Footprint:** Zero always-on `rules/*.md` files shipped (`0` standing tokens in non-doc sessions; `kaira-kit` owns global operating laws).

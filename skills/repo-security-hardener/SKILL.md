@@ -30,7 +30,7 @@ Audit repository supply-chain controls, governance locks, advisory instruction s
 
 ## Workflow
 
-1. **Run deterministic audit:** Execute `doc-guard check` (and `doc-guard check --compliance cra,soc2` only when opt-in packs are requested) plus `doc-guard doctor --format json` to probe `zizmor` and `actionlint`.
+1. **Run deterministic audit:** Execute `doc-guard check` (and `doc-guard check --compliance cra,soc2` only when opt-in packs are requested) plus `doc-guard doctor --format json` to probe `zizmor` and `actionlint`. Include SBOM/CRA license metadata (`license/*`) and CI dependency-license gates (`dependency-review-action` / `cargo-deny`) while delegating deep SCA to `kaira-audit`.
 2. **Draft minimal hardening diffs** using canonical references & templates:
    - Governance locks: [CODEOWNERS](../../templates/governance/CODEOWNERS), [areas.yaml](../../templates/governance/areas.yaml), and [SECURITY.md](../../templates/root/SECURITY.md).
    - Opt-in EU CRA pack: [CRA Reference](../../references/compliance/cra.md), [CRA Scope & Conformity](../../templates/compliance/cra-scope-and-conformity.md), [CRA Reporting Runbook](../../templates/compliance/cra-reporting.md), [Annex VII Manifest](../../templates/compliance/annex-vii-manifest.json), and [Threat Model](../../templates/compliance/threat-model.md).

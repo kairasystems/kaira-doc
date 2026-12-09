@@ -25,6 +25,7 @@ Manage the **Archiving ADR Lifecycle** deterministically via `doc-guard adr`, pr
 - **Never edit `Accepted` ADR body text in place:** `doc-guard check --base <ref>` blocks mutations to `Accepted` ADR bodies (`adr/accepted-body-mutated`). Evolve decisions only by supersession.
 - **Never delete superseded ADRs:** Move retired ADRs to `docs/adr/superseded/` with only the `- **Status:**` header updated.
 - **Human decision-owner gate:** New decisions start as `Proposed`; transition to `Accepted` only after explicit human decision-owner confirmation.
+- **Licensing & relicensing awareness:** When recording distribution, ecosystem, or governance changes, verify DCO/CLA and relicensing impacts in [DCO/CLA & Relicensing](../../references/licensing/dco-cla-and-relicensing.md).
 
 ## Workflow
 

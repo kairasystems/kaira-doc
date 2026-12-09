@@ -27,3 +27,9 @@ Run project tests and documentation governance checks locally before opening a p
 ```sh
 doc-guard check
 ```
+
+## License
+
+- State the exact license in `LICENSE` (SPDX ID, e.g., `MIT`, `Apache-2.0`, or `MIT OR Apache-2.0`).
+- **Mode honesty:** Only describe the project as "open source" when the root license is OSI-approved; label source-available/fair-source code (`BUSL-1.1`, `FSL-1.1-*`, `Elastic-2.0`) accurately as source-available, and label open-weights AI models as open weights unless OSAID 1.0 criteria are met.
+- **Open-core & attribution:** For `Apache-2.0`, maintain an informational `NOTICE` file; for `open-core`, separate proprietary extensions under `ee/LICENSE`.
