@@ -1,0 +1,16 @@
+# Default repository ownership
+* @mikaodell
+
+# Documentation & architecture decision records
+/docs/ @mikaodell
+/docs/adr/ @mikaodell
+/references/ @mikaodell
+/templates/ @mikaodell
+
+# Governance locks (last-match wins)
+/.github/ @mikaodell
+/.github/workflows/ @mikaodell
+/AGENTS.md @mikaodell
+/CLAUDE.md @mikaodell
+/GEMINI.md @mikaodell
+/skills/ @mikaodell

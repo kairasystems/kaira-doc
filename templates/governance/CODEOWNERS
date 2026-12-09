@@ -1,0 +1,14 @@
+# Default repository ownership
+* @maintainers
+
+# Documentation & lifecycle records
+/docs/ @docs-team @maintainers
+/docs/adr/ @architecture-team @maintainers
+
+# Governance locks (last-match wins)
+/.github/ @maintainers @security-team
+/.github/workflows/ @maintainers @security-team
+/AGENTS.md @maintainers @security-team
+/CLAUDE.md @maintainers @security-team
+/GEMINI.md @maintainers @security-team
+/skills/ @maintainers @security-team

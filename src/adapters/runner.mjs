@@ -1,0 +1,541 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { OperationalError, createFinding, toPosixPath } from '../findings.mjs';
+import {
+  DEFAULT_REFERENCES_DIR,
+  detectLanguages,
+  getProfileByLanguage,
+  loadLanguageProfiles,
+  parseCommandString,
+} from '../profiles.mjs';
+
+export const OPTIONAL_ADAPTERS = [
+  'markdownlint-cli2',
+  'vale',
+  'lychee',
+  'zizmor',
+  'actionlint',
+  'oasdiff',
+];
+
+const OPENAPI_CANDIDATES = [
+  'openapi.yaml',
+  'openapi.yml',
+  'openapi.json',
+  'docs/openapi.yaml',
+  'docs/openapi.yml',
+  'docs/openapi.json',
+];
+
+/** Default cross-platform PATH command probe using where (win32) or which (POSIX). */
+export function defaultProbeCommand(command) {
+  const finder = process.platform === 'win32' ? 'where' : 'which';
+  try {
+    execFileSync(finder, [command], { stdio: ['ignore', 'pipe', 'ignore'] });
+    return true;
+  } catch (err) {
+    if (err && typeof err.status === 'number') {
+      return false;
+    }
+    throw new OperationalError(
+      `Failed to probe command "${command}" via ${finder}: ${err?.message ?? String(err)}`,
+    );
+  }
+}
+
+/** Execute an external adapter binary with shell disabled and non-throwing exit capture. */
+export function defaultExecAdapter(binary, args, { cwd, timeoutMs = 30000 } = {}) {
+  try {
+    const stdout = execFileSync(binary, args, {
+      cwd,
+      encoding: 'utf8',
+      timeout: timeoutMs,
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return {
+      exitCode: 0,
+      stdout: stdout ?? '',
+      stderr: '',
+      spawnError: null,
+    };
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return {
+        exitCode: 127,
+        stdout: '',
+        stderr: err.message ?? String(err),
+        spawnError: err.message ?? String(err),
+      };
+    }
+    return {
+      exitCode: typeof err?.status === 'number' ? err.status : 1,
+      stdout: typeof err?.stdout === 'string' ? err.stdout : '',
+      stderr: typeof err?.stderr === 'string' ? err.stderr : err?.message ?? String(err),
+      spawnError: null,
+    };
+  }
+}
+
+/** Discover optional external adapters and native doctest runners from SSoT profiles. */
+export function discoverAdapters({
+  languages = [],
+  probeCommand = defaultProbeCommand,
+  referencesDir = DEFAULT_REFERENCES_DIR,
+} = {}) {
+  const profiles = loadLanguageProfiles(referencesDir);
+  const adapters = OPTIONAL_ADAPTERS.map((name) => ({
+    name,
+    available: Boolean(probeCommand(name)),
+  }));
+
+  const doctests = [];
+  const seenLangs = new Set();
+  for (const lang of languages) {
+    if (seenLangs.has(lang)) continue;
+    seenLangs.add(lang);
+    const profile = getProfileByLanguage(lang, profiles);
+    if (!profile) continue;
+    for (const command of profile.doctestCmd) {
+      const { binary } = parseCommandString(command);
+      doctests.push({
+        language: lang,
+        command,
+        binary,
+        available: Boolean(probeCommand(binary)),
+      });
+    }
+  }
+
+  return { adapters, doctests };
+}
+
+function tryParseJson(text) {
+  const trimmed = String(text ?? '').trim();
+  if (!trimmed) return { ok: true, data: null };
+  try {
+    return { ok: true, data: JSON.parse(trimmed) };
+  } catch (err) {
+    return { ok: false, error: err?.message ?? 'Invalid JSON' };
+  }
+}
+
+function summarizeOutput(stdout, stderr, spawnError) {
+  const combined = [stderr, stdout, spawnError]
+    .filter((s) => typeof s === 'string' && s.trim().length > 0)
+    .join(' | ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!combined) return 'Adapter exited with non-zero status.';
+  return combined.length > 240 ? `${combined.slice(0, 237)}...` : combined;
+}
+
+function normalizeMarkdownlint(result) {
+  const findings = [];
+  const raw = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(/^(.+?):(\d+)(?::(\d+))?\s+(MD\d+(?:\/[^\s]+)?)\s+(.+)$/);
+    if (match) {
+      findings.push(
+        createFinding({
+          ruleId: 'adapter/markdownlint-cli2',
+          severity: 'error',
+          file: toPosixPath(match[1]),
+          line: Number(match[2]),
+          column: match[3] ? Number(match[3]) : null,
+          message: `${match[4]}: ${match[5]}`,
+        }),
+      );
+    }
+  }
+  return findings;
+}
+
+function normalizeVale(result) {
+  const parsed = tryParseJson(result.stdout);
+  if (!parsed.ok) return { parseError: parsed.error, findings: [] };
+  if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+    return { parseError: null, findings: [] };
+  }
+  const findings = [];
+  for (const [file, items] of Object.entries(parsed.data)) {
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      const rawSev = String(item?.Severity ?? 'error').toLowerCase();
+      const severity = rawSev === 'suggestion' ? 'note' : rawSev === 'warning' ? 'warning' : 'error';
+      const column = Array.isArray(item?.Span) && Number.isInteger(item.Span[0]) ? item.Span[0] : null;
+      findings.push(
+        createFinding({
+          ruleId: 'adapter/vale',
+          severity,
+          file: toPosixPath(file),
+          line: Number.isInteger(item?.Line) ? item.Line : null,
+          column,
+          message: `${item?.Check ?? 'Vale'}: ${item?.Message ?? 'Style issue'}`,
+        }),
+      );
+    }
+  }
+  return { parseError: null, findings };
+}
+
+function normalizeLychee(result) {
+  const parsed = tryParseJson(result.stdout);
+  if (!parsed.ok) return { parseError: parsed.error, findings: [] };
+  if (!parsed.data || typeof parsed.data !== 'object') return { parseError: null, findings: [] };
+  const failMap = parsed.data.fail_map;
+  if (!failMap || typeof failMap !== 'object') return { parseError: null, findings: [] };
+  const findings = [];
+  for (const [file, items] of Object.entries(failMap)) {
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      const statusText = item?.status?.text ?? item?.status ?? 'Link check failed';
+      findings.push(
+        createFinding({
+          ruleId: 'adapter/lychee',
+          severity: 'error',
+          file: toPosixPath(file),
+          message: `${item?.url ?? '<unknown url>'} (${statusText})`,
+        }),
+      );
+    }
+  }
+  return { parseError: null, findings };
+}
+
+function normalizeActionlint(result) {
+  const parsed = tryParseJson(result.stdout);
+  if (!parsed.ok) return { parseError: parsed.error, findings: [] };
+  if (!Array.isArray(parsed.data)) return { parseError: null, findings: [] };
+  return {
+    parseError: null,
+    findings: parsed.data.map((item) =>
+      createFinding({
+        ruleId: 'adapter/actionlint',
+        severity: 'error',
+        file: item?.filepath ? toPosixPath(item.filepath) : null,
+        line: Number.isInteger(item?.line) ? item.line : null,
+        column: Number.isInteger(item?.column) ? item.column : null,
+        message: `${item?.kind ? `${item.kind}: ` : ''}${item?.message ?? 'Workflow lint error'}`,
+      }),
+    ),
+  };
+}
+
+function normalizeZizmor(result) {
+  const parsed = tryParseJson(result.stdout);
+  if (!parsed.ok) return { parseError: parsed.error, findings: [] };
+  if (!Array.isArray(parsed.data)) return { parseError: null, findings: [] };
+  return {
+    parseError: null,
+    findings: parsed.data.map((item) => {
+      const firstLoc = Array.isArray(item?.locations) ? item.locations[0] : null;
+      const symbolic = firstLoc?.symbolic;
+      const concrete = firstLoc?.concrete;
+      const file = symbolic?.key?.Local?.given_path ?? item?.file ?? null;
+      const line = concrete?.location?.start_point?.row
+        ? concrete.location.start_point.row + 1
+        : Number.isInteger(item?.line)
+          ? item.line
+          : null;
+      return createFinding({
+        ruleId: 'adapter/zizmor',
+        severity: String(item?.determinations?.severity ?? 'error').toLowerCase() === 'low' ? 'warning' : 'error',
+        file: file ? toPosixPath(file) : null,
+        line,
+        message: `${item?.ident ?? 'zizmor'}: ${item?.desc ?? item?.message ?? 'Workflow security finding'}`,
+      });
+    }),
+  };
+}
+
+function normalizeOasdiff(result, specFile) {
+  const parsed = tryParseJson(result.stdout);
+  if (!parsed.ok) return { parseError: parsed.error, findings: [] };
+  if (!Array.isArray(parsed.data)) return { parseError: null, findings: [] };
+  return {
+    parseError: null,
+    findings: parsed.data.map((item) =>
+      createFinding({
+        ruleId: 'adapter/oasdiff',
+        severity: 'error',
+        file: specFile ? toPosixPath(specFile) : null,
+        message: `${item?.id ? `${item.id}: ` : ''}${item?.text ?? item?.message ?? 'OpenAPI breaking change'}`,
+      }),
+    ),
+  };
+}
+
+function findOpenApiSpec(cwd, targetFiles, changedOnly = false) {
+  const fromTargets = targetFiles.find((f) =>
+    /(?:^|\/)openapi\.(?:ya?ml|json)$/i.test(toPosixPath(f)),
+  );
+  if (fromTargets) return toPosixPath(fromTargets);
+  if (changedOnly) return null;
+  for (const candidate of OPENAPI_CANDIDATES) {
+    if (fs.existsSync(path.join(cwd, candidate))) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+const ADAPTER_SPECS = {
+  'markdownlint-cli2': {
+    hasScope: ({ mdFiles }) => mdFiles.length > 0,
+    emptyMessage: 'No Markdown files in scope; markdownlint-cli2 skipped.',
+    buildArgs: ({ mdFiles }) => mdFiles,
+    normalize: (res) => ({ parseError: null, findings: normalizeMarkdownlint(res) }),
+  },
+  vale: {
+    hasScope: ({ mdFiles }) => mdFiles.length > 0,
+    emptyMessage: 'No Markdown files in scope; vale skipped.',
+    buildArgs: ({ mdFiles }) => ['--output=JSON', ...mdFiles],
+    normalize: (res) => normalizeVale(res),
+  },
+  lychee: {
+    hasScope: ({ mdFiles }) => mdFiles.length > 0,
+    emptyMessage: 'No Markdown files in scope; lychee skipped.',
+    buildArgs: ({ mdFiles }) => ['--format', 'json', '--no-progress', ...mdFiles],
+    normalize: (res) => normalizeLychee(res),
+  },
+  actionlint: {
+    hasScope: ({ workflowFiles }) => workflowFiles.length > 0,
+    emptyMessage: 'No GitHub Actions workflow files in scope; actionlint skipped.',
+    buildArgs: ({ workflowFiles }) => ['-format', '{{json .}}', ...workflowFiles],
+    normalize: (res) => normalizeActionlint(res),
+  },
+  zizmor: {
+    hasScope: ({ workflowFiles }) => workflowFiles.length > 0,
+    emptyMessage: 'No GitHub Actions workflow files in scope; zizmor skipped.',
+    buildArgs: ({ workflowFiles }) => ['--format', 'json', ...workflowFiles],
+    normalize: (res) => normalizeZizmor(res),
+  },
+  oasdiff: {
+    hasScope: ({ openApiSpec, baseRef }) => Boolean(openApiSpec && baseRef),
+    emptyMessage: 'No OpenAPI specification + --base ref in scope; oasdiff skipped.',
+    buildArgs: ({ openApiSpec, baseRef }) => [
+      'breaking',
+      '--format',
+      'json',
+      `${baseRef}:${openApiSpec}`,
+      openApiSpec,
+    ],
+    normalize: (res, { openApiSpec }) => normalizeOasdiff(res, openApiSpec),
+  },
+};
+
+function runSingleOptionalAdapter(scope) {
+  const { adapter, cwd, execAdapter } = scope;
+  const spec = ADAPTER_SPECS[adapter];
+  if (!spec) return [];
+
+  if (!spec.hasScope(scope)) {
+    return [
+      createFinding({
+        ruleId: `adapter/${adapter}`,
+        severity: 'note',
+        status: 'skipped',
+        message: spec.emptyMessage,
+      }),
+    ];
+  }
+
+  const res = execAdapter(adapter, spec.buildArgs(scope), { cwd });
+  const { parseError, findings: parsedFindings } = spec.normalize(res, scope);
+  if (parsedFindings.length > 0) {
+    return parsedFindings;
+  }
+  if (res.exitCode !== 0 || res.spawnError) {
+    return [
+      createFinding({
+        ruleId: `adapter/${adapter}`,
+        severity: 'error',
+        message: `${adapter} failed (exit ${res.exitCode}): ${summarizeOutput(res.stdout, res.stderr, res.spawnError)}`,
+      }),
+    ];
+  }
+  if (parseError) {
+    return [
+      createFinding({
+        ruleId: `adapter/${adapter}`,
+        severity: 'error',
+        message: `${adapter} returned invalid JSON output: ${parseError}`,
+      }),
+    ];
+  }
+  return [];
+}
+
+/**
+ * Discover and execute available optional external adapters and native doctest
+ * runners, returning normalized Finding records.
+ */
+export function runAdapters({
+  cwd,
+  config,
+  targetFiles = [],
+  options = {},
+  probeCommand = defaultProbeCommand,
+  execAdapter = defaultExecAdapter,
+  referencesDir = DEFAULT_REFERENCES_DIR,
+}) {
+  const findings = [];
+  const requiredList = config?.require ?? [];
+  const requiredSet = new Set(requiredList);
+  const profiles = loadLanguageProfiles(referencesDir);
+
+  const changedOnly = Boolean(options['changed-only']);
+  const mdFiles = targetFiles.filter((f) => /\.(?:md|mdx)$/i.test(f));
+  const workflowFiles = targetFiles.filter((f) =>
+    /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i.test(toPosixPath(f)),
+  );
+  const openApiSpec = findOpenApiSpec(cwd, targetFiles, changedOnly);
+
+  for (const req of requiredSet) {
+    if (req === 'doctest' || req.startsWith('doctest:')) continue;
+    if (!probeCommand(req)) {
+      findings.push(
+        createFinding({
+          ruleId: 'adapter/required-missing',
+          severity: 'error',
+          message: `Required external adapter "${req}" is not available on PATH.`,
+          remediation: `Install "${req}" or remove it from --require / .doc-guard.json.`,
+        }),
+      );
+    }
+  }
+
+  for (const adapter of OPTIONAL_ADAPTERS) {
+    const available = Boolean(probeCommand(adapter));
+    if (!available) {
+      if (!requiredSet.has(adapter)) {
+        findings.push(
+          createFinding({
+            ruleId: `adapter/${adapter}`,
+            severity: 'note',
+            status: 'skipped',
+            message: `Optional external adapter "${adapter}" not found; check skipped.`,
+          }),
+        );
+      }
+      continue;
+    }
+
+    findings.push(
+      ...runSingleOptionalAdapter({
+        adapter,
+        cwd,
+        mdFiles,
+        workflowFiles,
+        openApiSpec,
+        baseRef: options.base ?? null,
+        execAdapter,
+      }),
+    );
+  }
+
+  const doctestLangSet = new Set(config?.languages ?? []);
+  const requiredDoctestLangs = new Set();
+  for (const req of requiredSet) {
+    if (req.startsWith('doctest:')) {
+      const lang = req.slice('doctest:'.length);
+      if (getProfileByLanguage(lang, profiles)) {
+        doctestLangSet.add(lang);
+        requiredDoctestLangs.add(lang);
+      } else {
+        findings.push(
+          createFinding({
+            ruleId: 'adapter/required-missing',
+            severity: 'error',
+            message: `Required doctest adapter "${req}" references unknown language "${lang}".`,
+            remediation: `Use one of: ${profiles.map((p) => p.language).sort().join(', ')}.`,
+          }),
+        );
+      }
+    }
+  }
+
+  if (requiredSet.has('doctest') && doctestLangSet.size === 0) {
+    const detected = detectLanguages(cwd, { referencesDir });
+    for (const lang of detected.languages) {
+      doctestLangSet.add(lang);
+    }
+    if (doctestLangSet.size === 0) {
+      findings.push(
+        createFinding({
+          ruleId: 'adapter/required-missing',
+          severity: 'error',
+          message: 'Required "doctest" adapter could not run because no repository languages were configured or detected.',
+          remediation: 'Configure "languages" in .doc-guard.json or run "doc-guard init".',
+        }),
+      );
+    }
+  }
+
+  for (const lang of doctestLangSet) {
+    const profile = getProfileByLanguage(lang, profiles);
+    if (!profile) continue;
+
+    const langRequired =
+      requiredSet.has('doctest') || requiredDoctestLangs.has(lang);
+    if (changedOnly && !langRequired) {
+      findings.push(
+        createFinding({
+          ruleId: `adapter/doctest-${lang}`,
+          severity: 'note',
+          status: 'skipped',
+          message: `--changed-only enabled; repo-wide doctest runner for "${lang}" skipped.`,
+        }),
+      );
+      continue;
+    }
+
+    let anyAvailableForLang = false;
+    for (const cmd of profile.doctestCmd) {
+      const { binary, args } = parseCommandString(cmd);
+      const available = Boolean(probeCommand(binary));
+      if (!available) {
+        findings.push(
+          createFinding({
+            ruleId: `adapter/doctest-${lang}`,
+            severity: 'note',
+            status: 'skipped',
+            message: `Native doctest runner "${cmd}" (${binary}) not found; check skipped.`,
+          }),
+        );
+        continue;
+      }
+
+      anyAvailableForLang = true;
+      const res = execAdapter(binary, args, { cwd });
+      if (res.exitCode !== 0 || res.spawnError) {
+        findings.push(
+          createFinding({
+            ruleId: `adapter/doctest-${lang}`,
+            severity: 'error',
+            message: `Native doctest "${cmd}" failed (exit ${res.exitCode}): ${summarizeOutput(res.stdout, res.stderr, res.spawnError)}`,
+            remediation: `Run "${cmd}" locally and fix failing doc examples.`,
+          }),
+        );
+      }
+    }
+
+    if (langRequired && !anyAvailableForLang) {
+      const reqLabel = requiredDoctestLangs.has(lang) ? `doctest:${lang}` : 'doctest';
+      findings.push(
+        createFinding({
+          ruleId: 'adapter/required-missing',
+          severity: 'error',
+          message: `Required doctest runner "${reqLabel}" is not available on PATH.`,
+          remediation: `Install the toolchain for "${lang}" (${profile.doctestCmd.join(' or ')}) or remove "${reqLabel}" from --require.`,
+        }),
+      );
+    }
+  }
+
+  return findings;
+}

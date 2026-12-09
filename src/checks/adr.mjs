@@ -1,0 +1,317 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createFinding, toPosixPath } from '../findings.mjs';
+import { parseAdrFilename, parseMadr, extractAdrBody } from '../parsers/madr.mjs';
+import { renderAdrIndex } from '../commands/adr.mjs';
+import { resolveContainedPath, runGitCommand } from '../utils.mjs';
+
+function readAdrDirectory(dirAbs, isSupersededDir, isIgnored, findings) {
+  if (!fs.existsSync(dirAbs) || !fs.statSync(dirAbs).isDirectory()) {
+    return [];
+  }
+
+  const entries = fs.readdirSync(dirAbs, { withFileTypes: true });
+  const records = [];
+
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+    if (!isSupersededDir && entry.name.toLowerCase() === 'readme.md') continue;
+
+    const relPath = isSupersededDir
+      ? `docs/adr/superseded/${entry.name}`
+      : `docs/adr/${entry.name}`;
+    if (isIgnored(relPath)) continue;
+
+    const fileMeta = parseAdrFilename(entry.name);
+    if (!fileMeta) {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/invalid-filename',
+          severity: 'error',
+          message: `ADR filename "${entry.name}" must match NNNN-kebab-case-slug.md.`,
+          file: relPath,
+          line: 1,
+          remediation: 'Rename the ADR file to NNNN-slug.md (4-digit number + lowercase kebab-case).',
+        }),
+      );
+      continue;
+    }
+
+    const absPath = path.join(dirAbs, entry.name);
+    const content = fs.readFileSync(absPath, 'utf8');
+    const parsed = parseMadr(content);
+
+    records.push({
+      ...fileMeta,
+      absPath,
+      relPath,
+      relFromAdrRoot: isSupersededDir ? `superseded/${entry.name}` : entry.name,
+      isSupersededDir,
+      content,
+      parsed,
+    });
+  }
+
+  records.sort((a, b) => a.numericId - b.numericId || a.filename.localeCompare(b.filename));
+  return records;
+}
+
+function checkImmutability({ cwd, baseRef, allRecords, findings }) {
+  const mergeBase = runGitCommand(['merge-base', baseRef, 'HEAD'], cwd)?.trim() || baseRef;
+  if (!runGitCommand(['rev-parse', '--verify', mergeBase], cwd)) {
+    return;
+  }
+
+  const baseTree = runGitCommand(['ls-tree', '-r', '--name-only', mergeBase, '--', 'docs/adr'], cwd);
+  const byNumber = new Map(allRecords.map((r) => [r.number, r]));
+  const basePaths = (baseTree ?? '')
+    .split(/\r?\n/)
+    .map((p) => p.trim())
+    .filter((p) => p.endsWith('.md') && path.posix.basename(p).toLowerCase() !== 'readme.md');
+
+  for (const basePath of basePaths) {
+    const fileMeta = parseAdrFilename(path.posix.basename(basePath));
+    if (!fileMeta) continue;
+    const baseContent = runGitCommand(['show', `${mergeBase}:${basePath}`], cwd);
+    if (baseContent === null) continue;
+
+    const baseParsed = parseMadr(baseContent);
+    const isArchivedBase = basePath.startsWith('docs/adr/superseded/');
+    const isImmutableDecision = baseParsed.statusKind === 'Accepted' || isArchivedBase;
+    if (!isImmutableDecision) continue;
+
+    const rec = byNumber.get(fileMeta.number);
+    if (!rec) {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/accepted-deleted',
+          severity: 'error',
+          message: `Immutable ADR-${fileMeta.number} (${basePath}) was deleted relative to ${baseRef}.`,
+          file: basePath,
+          line: 1,
+          remediation: 'Restore the ADR and use "doc-guard adr supersede" to archive replaced decisions.',
+        }),
+      );
+      continue;
+    }
+
+    if (baseParsed.statusKind === 'Accepted' && rec.parsed.statusKind !== 'Accepted' && rec.parsed.statusKind !== 'Superseded') {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/accepted-body-mutated',
+          severity: 'error',
+          message: `Accepted ADR-${rec.number} status was reverted to "${rec.parsed.status}" relative to ${baseRef} (Accepted decisions cannot be reverted).`,
+          file: rec.relPath,
+          line: rec.parsed.keyLines.status ?? 1,
+          remediation: 'Restore Status to Accepted or use "doc-guard adr supersede" to evolve the decision.',
+        }),
+      );
+      continue;
+    }
+
+    if (extractAdrBody(baseContent) !== extractAdrBody(rec.content)) {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/accepted-body-mutated',
+          severity: 'error',
+          message: `Accepted ADR-${rec.number} body was modified relative to ${baseRef} (Accepted decisions are immutable).`,
+          file: rec.relPath,
+          line: 1,
+          remediation: 'Revert edits to the Accepted ADR body and use "doc-guard adr supersede" to evolve the decision.',
+        }),
+      );
+    }
+  }
+}
+
+function resolveAdrLinkRel(cwd, rec, rawTarget) {
+  const contained = resolveContainedPath(cwd, rawTarget, path.dirname(rec.absPath));
+  return contained ? toPosixPath(path.relative(cwd, contained)) : null;
+}
+
+function validateAdrLinks({ cwd, rec, byRelPath, findings }) {
+  if (rec.parsed.supersededBy) {
+    const targetRel = resolveAdrLinkRel(cwd, rec, rec.parsed.supersededBy.target);
+    const targetRec = targetRel ? byRelPath.get(targetRel) : null;
+    const targetPointsBack =
+      targetRec &&
+      targetRec.number === rec.parsed.supersededBy.id &&
+      targetRec.parsed.supersedesLinks.some((l) => l.id === rec.number);
+
+    if (!targetRec || targetRec.number !== rec.parsed.supersededBy.id || !targetPointsBack) {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/broken-supersession-link',
+          severity: 'error',
+          message: `Broken or non-bidirectional "Superseded by" link "${rec.parsed.supersededBy.target}" in ${rec.relPath}.`,
+          file: rec.relPath,
+          line: rec.parsed.keyLines.status ?? 1,
+          remediation: `Ensure "${targetRel ?? rec.parsed.supersededBy.target}" exists as ADR-${rec.parsed.supersededBy.id} and links back via "**Supersedes:** [ADR-${rec.number}](...)".`,
+        }),
+      );
+    }
+  }
+
+  for (const supLink of rec.parsed.supersedesLinks) {
+    const targetRel = resolveAdrLinkRel(cwd, rec, supLink.target);
+    const targetRec = targetRel ? byRelPath.get(targetRel) : null;
+    const targetPointsBack =
+      targetRec &&
+      targetRec.number === supLink.id &&
+      targetRec.parsed.supersededBy?.id === rec.number;
+
+    if (!targetRec || !targetPointsBack) {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/broken-supersession-link',
+          severity: 'error',
+          message: `Broken or non-bidirectional "Supersedes" link "${supLink.target}" in ${rec.relPath}.`,
+          file: rec.relPath,
+          line: rec.parsed.keyLines.supersedes ?? 1,
+          remediation: `Ensure "${targetRel ?? supLink.target}" exists as ADR-${supLink.id} and marks Status "Superseded by [ADR-${rec.number}](...)".`,
+        }),
+      );
+    }
+  }
+}
+
+function checkAdrIndexSync({ adrRoot, active, superseded, isIgnored, findings }) {
+  const indexRel = 'docs/adr/README.md';
+  if (isIgnored(indexRel)) return;
+
+  const indexAbs = path.join(adrRoot, 'README.md');
+  if (!fs.existsSync(indexAbs)) {
+    findings.push(
+      createFinding({
+        ruleId: 'adr/index-missing',
+        severity: 'error',
+        message: 'Missing docs/adr/README.md index.',
+        file: indexRel,
+        line: 1,
+        remediation: 'Run "doc-guard adr index" to generate docs/adr/README.md.',
+      }),
+    );
+    return;
+  }
+
+  const actualIndex = fs.readFileSync(indexAbs, 'utf8').replace(/\r\n/g, '\n');
+  const expectedIndex = renderAdrIndex({ active, superseded });
+  if (actualIndex !== expectedIndex) {
+    findings.push(
+      createFinding({
+        ruleId: 'adr/index-out-of-sync',
+        severity: 'error',
+        message: 'docs/adr/README.md is out of sync with ADRs in docs/adr/ and docs/adr/superseded/.',
+        file: indexRel,
+        line: 1,
+        remediation: 'Run "doc-guard adr index" to regenerate docs/adr/README.md.',
+      }),
+    );
+  }
+}
+
+/** Verify Archiving ADR invariants: index sync, header validity, archive placement, bidirectional links, and immutability. */
+export function checkAdr({ cwd, options = {}, isIgnored = () => false }) {
+  if (isIgnored('docs/adr/') || isIgnored('docs/adr')) {
+    return [];
+  }
+
+  const adrRoot = path.join(cwd, 'docs', 'adr');
+  const findings = [];
+  if (!fs.existsSync(adrRoot) || !fs.statSync(adrRoot).isDirectory()) {
+    if (options.base) {
+      checkImmutability({ cwd, baseRef: options.base, allRecords: [], findings });
+    }
+    return findings;
+  }
+
+  const supersededRoot = path.join(adrRoot, 'superseded');
+  const active = readAdrDirectory(adrRoot, false, isIgnored, findings);
+  const superseded = readAdrDirectory(supersededRoot, true, isIgnored, findings);
+  const allRecords = [...active, ...superseded];
+
+  if (allRecords.length === 0 && findings.length === 0) {
+    if (options.base) {
+      checkImmutability({ cwd, baseRef: options.base, allRecords, findings });
+    }
+    return findings;
+  }
+
+  const byRelPath = new Map(allRecords.map((r) => [r.relPath, r]));
+  const byNumber = new Map();
+
+  for (const rec of allRecords) {
+    const list = byNumber.get(rec.number) ?? [];
+    list.push(rec);
+    byNumber.set(rec.number, list);
+  }
+
+  for (const [num, list] of byNumber.entries()) {
+    if (list.length > 1) {
+      for (const dup of list.slice(1)) {
+        findings.push(
+          createFinding({
+            ruleId: 'adr/duplicate-number',
+            severity: 'error',
+            message: `Duplicate ADR number ${num} across docs/adr/ and docs/adr/superseded/.`,
+            file: dup.relPath,
+            line: 1,
+            remediation: `Renumber "${dup.filename}" to a unique 4-digit ADR ID.`,
+          }),
+        );
+      }
+    }
+  }
+
+  for (const rec of allRecords) {
+    if (!rec.parsed.valid) {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/invalid-header',
+          severity: 'error',
+          message: `Invalid MADR header in ${rec.relPath}: ${rec.parsed.errors[0]}`,
+          file: rec.relPath,
+          line: rec.parsed.keyLines.status ?? rec.parsed.titleLine ?? 1,
+          remediation: 'Include "# ADR-NNNN: Title", "- **Status:** ...", and "**Date:** YYYY-MM-DD".',
+        }),
+      );
+      continue;
+    }
+
+    if (!rec.isSupersededDir && rec.parsed.statusKind === 'Superseded') {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/superseded-in-active',
+          severity: 'error',
+          message: `Superseded ADR "${rec.filename}" remains in docs/adr/ instead of docs/adr/superseded/.`,
+          file: rec.relPath,
+          line: rec.parsed.keyLines.status ?? 1,
+          remediation: `Move "${rec.filename}" into docs/adr/superseded/ and run "doc-guard adr index".`,
+        }),
+      );
+    }
+
+    if (rec.isSupersededDir && rec.parsed.statusKind !== 'Superseded') {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/active-in-superseded',
+          severity: 'error',
+          message: `ADR "${rec.filename}" in docs/adr/superseded/ is marked "${rec.parsed.status}" instead of "Superseded by [ADR-YYYY](...)".`,
+          file: rec.relPath,
+          line: rec.parsed.keyLines.status ?? 1,
+          remediation: 'Move active ADRs back to docs/adr/ or set Status to "Superseded by [ADR-YYYY](../YYYY-slug.md)".',
+        }),
+      );
+    }
+
+    validateAdrLinks({ cwd, rec, byRelPath, findings });
+  }
+
+  checkAdrIndexSync({ adrRoot, active, superseded, isIgnored, findings });
+
+  if (options.base) {
+    checkImmutability({ cwd, baseRef: options.base, allRecords, findings });
+  }
+
+  return findings;
+}

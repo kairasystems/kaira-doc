@@ -1,0 +1,23 @@
+areas:
+  - section: Default repository ownership
+    path: "*"
+    owners: ["@maintainers"]
+  - section: Documentation & lifecycle records
+    path: /docs/
+    owners: ["@docs-team", "@maintainers"]
+  - path: /docs/adr/
+    owners: ["@architecture-team", "@maintainers"]
+
+locks:
+  - path: /.github/
+    owners: ["@maintainers", "@security-team"]
+  - path: /.github/workflows/
+    owners: ["@maintainers", "@security-team"]
+  - path: /AGENTS.md
+    owners: ["@maintainers", "@security-team"]
+  - path: /CLAUDE.md
+    owners: ["@maintainers", "@security-team"]
+  - path: /GEMINI.md
+    owners: ["@maintainers", "@security-team"]
+  - path: /skills/
+    owners: ["@maintainers", "@security-team"]

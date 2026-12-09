@@ -1,0 +1,172 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { OperationalError, toPosixPath } from './findings.mjs';
+
+export const VALID_MODES = ['oss', 'commercial', 'open-core'];
+export const VALID_TIERS = [1, 2, 3];
+export const VALID_COMPLIANCE_PACKS = ['cra', 'soc2'];
+export const CONFIG_FILENAME = '.doc-guard.json';
+export const IGNORE_FILENAME = '.docguardignore';
+export const CONSTRAINTS_FILENAME = 'CONSTRAINTS.md';
+
+export const DEFAULT_CONFIG = Object.freeze({
+  mode: 'oss',
+  tier: 1,
+  languages: [],
+  compliance: [],
+  require: [],
+  rules: {},
+  bannedTerms: [],
+});
+
+/** Error thrown when .doc-guard.json or CLI config overrides fail validation. */
+export class ConfigError extends OperationalError {
+  constructor(message) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+function assertStringArray(value, fieldName) {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    throw new ConfigError(`Config field "${fieldName}" must be an array of strings.`);
+  }
+}
+
+/** Validate and merge raw configuration with DEFAULT_CONFIG. */
+export function validateConfig(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new ConfigError('Configuration must be a JSON object.');
+  }
+
+  const merged = {
+    ...DEFAULT_CONFIG,
+    ...raw,
+    rules: raw.rules === undefined ? {} : raw.rules,
+  };
+
+  if (!VALID_MODES.includes(merged.mode)) {
+    throw new ConfigError(
+      `Invalid mode "${merged.mode}". Expected one of: ${VALID_MODES.join(', ')}.`,
+    );
+  }
+  if (!Number.isInteger(merged.tier) || !VALID_TIERS.includes(merged.tier)) {
+    throw new ConfigError(
+      `Invalid tier "${merged.tier}". Expected one of: ${VALID_TIERS.join(', ')}.`,
+    );
+  }
+
+  assertStringArray(merged.languages, 'languages');
+  assertStringArray(merged.compliance, 'compliance');
+  assertStringArray(merged.require, 'require');
+  assertStringArray(merged.bannedTerms, 'bannedTerms');
+
+  for (const pack of merged.compliance) {
+    if (!VALID_COMPLIANCE_PACKS.includes(pack)) {
+      throw new ConfigError(
+        `Unknown compliance pack "${pack}". Expected one of: ${VALID_COMPLIANCE_PACKS.join(', ')}.`,
+      );
+    }
+  }
+
+  if (merged.rules === null || typeof merged.rules !== 'object' || Array.isArray(merged.rules)) {
+    throw new ConfigError('Config field "rules" must be a plain object.');
+  }
+
+  for (const [label, val] of [
+    ['rules.sbomPath', merged.rules.sbomPath],
+    ['rules.compliance.sbomPath', merged.rules.compliance?.sbomPath],
+  ]) {
+    if (val !== undefined && (typeof val !== 'string' || !val.trim())) {
+      throw new ConfigError(`Config field "${label}" must be a non-empty string.`);
+    }
+  }
+
+  return {
+    mode: merged.mode,
+    tier: merged.tier,
+    languages: [...merged.languages],
+    compliance: [...merged.compliance],
+    require: [...merged.require],
+    rules: { ...merged.rules },
+    bannedTerms: [...merged.bannedTerms],
+  };
+}
+
+/** Load and validate .doc-guard.json from cwd, falling back to DEFAULT_CONFIG if absent. */
+export function loadConfig(cwd) {
+  const configPath = path.join(cwd, CONFIG_FILENAME);
+  if (!fs.existsSync(configPath)) {
+    return {
+      exists: false,
+      path: configPath,
+      config: validateConfig({}),
+    };
+  }
+
+  const rawText = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    throw new ConfigError(`Malformed ${CONFIG_FILENAME}: ${err.message}`);
+  }
+
+  return {
+    exists: true,
+    path: configPath,
+    config: validateConfig(parsed),
+  };
+}
+
+function globToRegExp(pattern) {
+  const normalized = toPosixPath(pattern).replace(/^\//, '');
+  const isDirPrefix = normalized.endsWith('/');
+  const core = isDirPrefix ? normalized.slice(0, -1) : normalized;
+  const escaped = core
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '::GLOBSTAR::')
+    .replace(/\*/g, '[^/]*')
+    .replace(/::GLOBSTAR::/g, '.*')
+    .replace(/\?/g, '[^/]');
+
+  if (isDirPrefix) {
+    return new RegExp(`^(?:.*/)?${escaped}(?:/.*)?$`);
+  }
+  if (!core.includes('/')) {
+    return new RegExp(`^(?:.*/)?${escaped}$`);
+  }
+  return new RegExp(`^${escaped}$`);
+}
+
+/** Load .docguardignore patterns and return a relative-path predicate. */
+export function loadIgnoreMatchers(cwd) {
+  const ignorePath = path.join(cwd, IGNORE_FILENAME);
+  if (!fs.existsSync(ignorePath)) {
+    return () => false;
+  }
+
+  const lines = fs.readFileSync(ignorePath, 'utf8').split(/\r?\n/);
+  const matchers = [];
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#')) {
+      continue;
+    }
+    matchers.push(globToRegExp(trimmed));
+  }
+
+  return (relPath) => {
+    const normalized = toPosixPath(relPath);
+    return matchers.some((rx) => rx.test(normalized));
+  };
+}
+
+/** Detect read-only presence of CONSTRAINTS.md without duplicating floor-guard. */
+export function detectConstraintsFile(cwd) {
+  const constraintsPath = path.join(cwd, CONSTRAINTS_FILENAME);
+  return {
+    exists: fs.existsSync(constraintsPath),
+    path: constraintsPath,
+  };
+}

@@ -1,0 +1,19 @@
+{
+  "name": "kaira-doc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic documentation, lifecycle record, governance, and compliance verification suite with progressive-disclosure skills.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "doc-guard": "./bin/doc-guard.mjs"
+  },
+  "scripts": {
+    "test": "node --test",
+    "doc-guard": "node ./bin/doc-guard.mjs",
+    "export:skills": "node ./scripts/export-skills.mjs",
+    "validate:plugin": "agy plugin validate --strict --json ."
+  }
+}

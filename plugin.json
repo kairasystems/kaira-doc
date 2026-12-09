@@ -1,0 +1,15 @@
+{
+  "name": "kaira-doc",
+  "displayName": "Kaira Doc",
+  "version": "0.1.0",
+  "description": "Deterministic documentation, archiving ADR, repository governance, and opt-in compliance suite pairing zero-dependency doc-guard verification with progressive-disclosure skills.",
+  "author": {
+    "name": "Mika Odell"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Run doc-guard check on this repository and summarize any governance or doc findings",
+    "Bootstrap documentation and governance baselines for this repository using repo-bootstrapper",
+    "Author or supersede an Architecture Decision Record with adr-architect"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "_disclaimer": "Engineering manifest template only — not formal legal, regulatory, or conformity-assessment counsel.",
+  "schemaVersion": "1.0",
+  "productName": "example-product",
+  "releaseVersion": "1.0.0",
+  "releaseCommitSha": "0000000000000000000000000000000000000000",
+  "sbomUri": "s3://compliance-artifacts-worm/releases/1.0.0/sbom.cdx.json",
+  "wormRetentionUri": "s3://compliance-artifacts-worm/releases/1.0.0/annex-vii-dossier.tar.zst",
+  "retentionYears": 10,
+  "supportEndOfLifeDate": "2031-12-31",
+  "euvdVexUri": "s3://compliance-artifacts-worm/releases/1.0.0/vex.cdx.json",
+  "conformityAssessmentRef": "docs/compliance/cra-scope-and-conformity.md",
+  "generatedAt": "2026-12-09"
+}
