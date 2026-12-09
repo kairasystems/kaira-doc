@@ -57,6 +57,8 @@ export function loadLicenseCatalog(catalogPath = DEFAULT_CATALOG_PATH) {
 
 const LICENSE_REF_RX = /^(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-[A-Za-z0-9.-]+$/;
 const ID_STRING_RX = /^[A-Za-z0-9.-]+$/;
+export const MAX_SPDX_TOKENS = 128;
+export const MAX_SPDX_DEPTH = 16;
 
 function tokenizeSpdx(input) {
   const tokens = [];
@@ -133,7 +135,15 @@ export function parseSpdxExpression(input, catalog = loadLicenseCatalog()) {
   }
 
   const { tokens } = lexed;
+  if (tokens.length > MAX_SPDX_TOKENS) {
+    return {
+      ok: false,
+      error: `SPDX expression exceeds maximum token limit (${MAX_SPDX_TOKENS}).`,
+      position: tokens[MAX_SPDX_TOKENS].position,
+    };
+  }
   let cursor = 0;
+  let depth = 0;
 
   const licenses = [];
   const exceptions = [];
@@ -188,6 +198,14 @@ export function parseSpdxExpression(input, catalog = loadLicenseCatalog()) {
     }
 
     if (tok.type === 'LPAREN') {
+      depth++;
+      if (depth > MAX_SPDX_DEPTH) {
+        return {
+          ok: false,
+          error: `SPDX expression exceeds maximum nesting depth (${MAX_SPDX_DEPTH}).`,
+          position: tok.position,
+        };
+      }
       consume();
       if (peek()?.type === 'RPAREN') {
         return { ok: false, error: 'Empty parentheses "()" in SPDX expression.', position: tok.position };
@@ -203,6 +221,7 @@ export function parseSpdxExpression(input, catalog = loadLicenseCatalog()) {
         };
       }
       consume();
+      depth--;
       if (peek()?.type === 'WITH') {
         return {
           ok: false,

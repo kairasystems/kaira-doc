@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseAdrFilename, parseMadr, extractAdrBody } from '../parsers/madr.mjs';
 import { renderAdrIndex } from '../commands/adr.mjs';
-import { resolveContainedPath, runGitCommand } from '../utils.mjs';
+import { resolveContainedPath, resolveGitMergeBase, runGitCommand } from '../utils.mjs';
 
 function readAdrDirectory(dirAbs, isSupersededDir, isIgnored, findings) {
   if (!fs.existsSync(dirAbs) || !fs.statSync(dirAbs).isDirectory()) {
@@ -57,8 +57,8 @@ function readAdrDirectory(dirAbs, isSupersededDir, isIgnored, findings) {
 }
 
 function checkImmutability({ cwd, baseRef, allRecords, findings }) {
-  const mergeBase = runGitCommand(['merge-base', baseRef, 'HEAD'], cwd)?.trim() || baseRef;
-  if (!runGitCommand(['rev-parse', '--verify', mergeBase], cwd)) {
+  const mergeBase = resolveGitMergeBase(cwd, baseRef);
+  if (!mergeBase) {
     return;
   }
 

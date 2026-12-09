@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EXIT_CLEAN, OperationalError } from '../findings.mjs';
 import { parseIsoDateUtc } from '../checks/frontmatter.mjs';
+import { assertContainedRealpath } from '../utils.mjs';
 import {
   VALID_ADR_SIMPLE_STATUSES,
   parseAdrFilename,
@@ -127,13 +128,32 @@ export function renderAdrIndex({ active, superseded }) {
   return lines.join('\n');
 }
 
+function requireContainedAdrPath(cwd, targetPath) {
+  const safe = assertContainedRealpath(cwd, targetPath);
+  if (!safe) {
+    throw new OperationalError(
+      `Refusing ADR write through symbolic link or outside repository root: ${targetPath}`,
+    );
+  }
+  return safe;
+}
+
 /** Regenerate docs/adr/README.md from current active and superseded ADRs. */
 export function writeAdrIndex(cwd) {
   const { adrRoot, active, superseded } = collectAdrRecords(cwd);
+  requireContainedAdrPath(cwd, adrRoot);
   fs.mkdirSync(adrRoot, { recursive: true });
+  requireContainedAdrPath(cwd, adrRoot);
   const content = renderAdrIndex({ active, superseded });
-  const indexPath = path.join(adrRoot, 'README.md');
-  fs.writeFileSync(indexPath, content, 'utf8');
+  const indexPath = requireContainedAdrPath(cwd, path.join(adrRoot, 'README.md'));
+  const tmpPath = path.join(adrRoot, `.README.md.tmp.${process.pid}`);
+  fs.writeFileSync(tmpPath, content, { encoding: 'utf8', flag: 'wx' });
+  try {
+    fs.renameSync(tmpPath, indexPath);
+  } catch (err) {
+    if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    throw err;
+  }
   return { indexPath, activeCount: active.length, supersededCount: superseded.length };
 }
 
@@ -216,9 +236,11 @@ function handleNew(rest, options, { cwd, stdout, now }) {
   const { adrRoot, active, superseded } = collectAdrRecords(cwd);
   const nextId = getNextAdrId(active, superseded);
   const filename = `${nextId}-${slug}.md`;
+  requireContainedAdrPath(cwd, adrRoot);
   fs.mkdirSync(adrRoot, { recursive: true });
+  requireContainedAdrPath(cwd, adrRoot);
 
-  const targetPath = path.join(adrRoot, filename);
+  const targetPath = requireContainedAdrPath(cwd, path.join(adrRoot, filename));
   const content = renderAdrTemplate({
     id: nextId,
     title,
@@ -263,8 +285,22 @@ function handleSupersede(rest, options, { cwd, stdout, now }) {
     `Superseded by [ADR-${nextId}](../${newFilename})`,
   );
 
+  requireContainedAdrPath(cwd, adrRoot);
+  requireContainedAdrPath(cwd, supersededRoot);
   fs.mkdirSync(supersededRoot, { recursive: true });
-  const newPath = path.join(adrRoot, newFilename);
+  requireContainedAdrPath(cwd, supersededRoot);
+
+  const archivedPath = requireContainedAdrPath(
+    cwd,
+    path.join(supersededRoot, oldRecord.filename),
+  );
+  if (fs.existsSync(archivedPath)) {
+    throw new OperationalError(
+      `Archive destination already exists: docs/adr/superseded/${oldRecord.filename}`,
+    );
+  }
+
+  const newPath = requireContainedAdrPath(cwd, path.join(adrRoot, newFilename));
   const newContent = renderAdrTemplate({
     id: nextId,
     title: newTitle,
@@ -275,9 +311,13 @@ function handleSupersede(rest, options, { cwd, stdout, now }) {
   });
   fs.writeFileSync(newPath, newContent, { encoding: 'utf8', flag: 'wx' });
 
-  const archivedPath = path.join(supersededRoot, oldRecord.filename);
-  fs.writeFileSync(archivedPath, updatedOld, { encoding: 'utf8', flag: 'wx' });
-  fs.unlinkSync(oldRecord.absPath);
+  try {
+    fs.writeFileSync(archivedPath, updatedOld, { encoding: 'utf8', flag: 'wx' });
+    fs.unlinkSync(oldRecord.absPath);
+  } catch (err) {
+    if (fs.existsSync(newPath)) fs.unlinkSync(newPath);
+    throw err;
+  }
   writeAdrIndex(cwd);
 
   stdout(

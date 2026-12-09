@@ -1,6 +1,42 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readTextFileIfPresent } from '../utils.mjs';
+import { loadLicenseCatalog, parseSpdxExpression } from './spdx.mjs';
+
+const HUMAN_NAME_ALIASES = new Map([
+  ['the apache software license, version 2.0', 'Apache-2.0'],
+  ['the apache license, version 2.0', 'Apache-2.0'],
+  ['apache license, version 2.0', 'Apache-2.0'],
+  ['the mit license', 'MIT'],
+  ['mit license', 'MIT'],
+  ['the 3-clause bsd license', 'BSD-3-Clause'],
+  ['the 2-clause bsd license', 'BSD-2-Clause'],
+]);
+
+function normalizeHumanLicenseName(raw) {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return null;
+  const catalog = loadLicenseCatalog();
+  if (parseSpdxExpression(trimmed, catalog).ok) {
+    return trimmed;
+  }
+  const alias = HUMAN_NAME_ALIASES.get(trimmed.toLowerCase());
+  if (alias) return alias;
+
+  const byName = catalog.licenses?.find(
+    (entry) => entry.name.toLowerCase() === trimmed.toLowerCase(),
+  );
+  if (byName) return byName.id;
+
+  const normalized = trimmed.toLowerCase().replace(/\s+/g, ' ');
+  for (const entry of catalog.licenses ?? []) {
+    if (!entry.fingerprints || entry.fingerprints.length === 0) continue;
+    if (entry.fingerprints.every((fp) => normalized.includes(fp.toLowerCase()))) {
+      return entry.id;
+    }
+  }
+  return trimmed;
+}
 
 function stripTomlComment(line) {
   let quote = null;
@@ -185,7 +221,10 @@ function parsePyprojectManifest(cwd) {
   if (project?.has('license')) {
     const rawLic = project.get('license');
     if (rawLic.startsWith('{')) {
-      if (!expression) expression = parseInlineTableField(rawLic, 'text');
+      if (!expression) {
+        const textVal = parseInlineTableField(rawLic, 'text');
+        if (textVal) expression = normalizeHumanLicenseName(textVal);
+      }
       licenseFile = parseInlineTableField(rawLic, 'file');
     } else if (!expression) {
       expression = unquoteTomlString(rawLic);
@@ -194,7 +233,8 @@ function parsePyprojectManifest(cwd) {
 
   if (projectLicense) {
     if (!expression && projectLicense.has('text')) {
-      expression = unquoteTomlString(projectLicense.get('text'));
+      const textVal = unquoteTomlString(projectLicense.get('text'));
+      if (textVal) expression = normalizeHumanLicenseName(textVal);
     }
     if (!licenseFile && projectLicense.has('file')) {
       licenseFile = unquoteTomlString(projectLicense.get('file'));
@@ -257,9 +297,12 @@ function parsePomManifest(cwd) {
   if (!licensesBlock) return null;
 
   const names = [];
-  for (const match of licensesBlock[1].matchAll(/<license>[\s\S]*?<name>\s*([^<]+?)\s*<\/name>[\s\S]*?<\/license>/gi)) {
-    const name = match[1].trim();
-    if (name) names.push(name);
+  for (const licenseMatch of licensesBlock[1].matchAll(/<license>([\s\S]*?)<\/license>/gi)) {
+    const nameMatch = licenseMatch[1].match(/<name>\s*([^<]+?)\s*<\/name>/i);
+    if (nameMatch) {
+      const normalized = normalizeHumanLicenseName(nameMatch[1]);
+      if (normalized) names.push(normalized);
+    }
   }
   if (names.length === 0) return null;
 

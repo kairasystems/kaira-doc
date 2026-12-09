@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding } from '../findings.mjs';
-import { readTextFileIfPresent } from '../utils.mjs';
+import { readTextFileIfPresent, assertContainedRealpath } from '../utils.mjs';
 import { loadLicenseCatalog, parseSpdxExpression } from '../parsers/spdx.mjs';
 import { parseRootManifestLicenses, parseReuseToml } from '../parsers/manifests.mjs';
 import { LICENSE_VARIANTS } from './matrix.mjs';
@@ -209,22 +209,41 @@ function normalizeIdForParity(id, allowGnuFamily) {
   return gnuMatch ? gnuMatch[1] : clean;
 }
 
+function canonicalizeSpdxAst(node) {
+  if (!node) return '';
+  if (node.type === 'license') return node.id;
+  if (node.type === 'with') return `${node.license.id} WITH ${node.exception}`;
+  if (node.type === 'binary') {
+    const parts = [];
+    const flatten = (n) => {
+      if (n?.type === 'binary' && n.operator === node.operator) {
+        flatten(n.left);
+        flatten(n.right);
+      } else {
+        parts.push(canonicalizeSpdxAst(n));
+      }
+    };
+    flatten(node);
+    parts.sort();
+    return `(${parts.join(` ${node.operator} `)})`;
+  }
+  return '';
+}
+
 function isManifestCompatibleWithBaseline(
   manifestParsed,
   baselineIds,
   allowGnuFamily,
-  exactSetRequired = false,
+  expectedParsed = null,
 ) {
+  if (expectedParsed) {
+    return canonicalizeSpdxAst(manifestParsed.ast) === canonicalizeSpdxAst(expectedParsed.ast);
+  }
   if (baselineIds.length === 0) return true;
   const baseNorm = new Set(baselineIds.map((id) => normalizeIdForParity(id, allowGnuFamily)));
   const manifestNorm = new Set(
     manifestParsed.licenses.map((id) => normalizeIdForParity(id, allowGnuFamily)),
   );
-  if (exactSetRequired) {
-    return (
-      manifestNorm.size === baseNorm.size && [...manifestNorm].every((id) => baseNorm.has(id))
-    );
-  }
   if (manifestParsed.hasAnd) {
     return [...manifestNorm].every((id) => baseNorm.has(id));
   }
@@ -299,23 +318,38 @@ function normalizePrefix(rawPrefix) {
   return String(rawPrefix).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '');
 }
 
-function prefixHasLicenseFile(cwd, prefix, expectedIds, catalog) {
+function expressionSatisfiesTarget(coveredIds, targetParsed) {
+  if (targetParsed.hasAnd) {
+    return targetParsed.licenses.every((id) => coveredIds.has(id));
+  }
+  return targetParsed.licenses.some((id) => coveredIds.has(id));
+}
+
+function prefixHasLicenseFile(cwd, prefix, targetParsed, catalog) {
   if (!prefix) return false;
-  const resolvedRoot = path.resolve(cwd);
-  const resolvedPrefix = path.resolve(resolvedRoot, prefix);
-  if (resolvedPrefix !== resolvedRoot && !resolvedPrefix.startsWith(`${resolvedRoot}${path.sep}`)) {
+  const safePrefixDir = assertContainedRealpath(cwd, path.join(cwd, prefix));
+  if (!safePrefixDir) {
     return false;
   }
 
   for (const variant of LICENSE_VARIANTS) {
-    const text = readTextFileIfPresent(path.join(resolvedPrefix, variant))?.trim();
+    const candidatePath = assertContainedRealpath(cwd, path.join(safePrefixDir, variant));
+    if (!candidatePath) continue;
+    const text = readTextFileIfPresent(candidatePath)?.trim();
     if (!text) continue;
 
-    const detected = identifyLicenseText(text, catalog);
-    if (detected.length > 0) {
-      return detected.some((id) => expectedIds.has(id));
+    const detected = new Set(identifyLicenseText(text, catalog));
+    for (const rawLine of text.split(/\r?\n/)) {
+      const m = rawLine.match(SPDX_HEADER_RX);
+      if (!m) continue;
+      const parsed = parseSpdxExpression(m[1], catalog);
+      if (parsed.ok) {
+        for (const id of parsed.licenses) detected.add(id);
+      }
     }
-    return true;
+    if (detected.size > 0 && expressionSatisfiesTarget(detected, targetParsed)) {
+      return true;
+    }
   }
   return false;
 }
@@ -388,15 +422,14 @@ function checkReuseAndMultiArtifact(cwd, multiArtifactPaths, catalog, findings) 
     const parsed = validateSpdxSource(expectedExpr, '.doc-guard.json', null, catalog, findings);
     if (!parsed) continue;
 
-    const expectedIds = new Set(parsed.licenses);
-    const hasSubtreeLicense = prefixHasLicenseFile(cwd, prefix, expectedIds, catalog);
+    const hasSubtreeLicense = prefixHasLicenseFile(cwd, prefix, parsed, catalog);
     const hasReuseCoverage =
       reuse.exists &&
       reuse.version === 1 &&
       validReuseAnnotations.some(
         ({ ann, parsed: annParsed }) =>
           ann.paths.some((p) => reusePatternMatchesPrefix(p, prefix)) &&
-          annParsed.licenses.some((id) => expectedIds.has(id)),
+          expressionSatisfiesTarget(new Set(annParsed.licenses), parsed),
       );
 
     if (!hasSubtreeLicense && !hasReuseCoverage) {
@@ -523,13 +556,10 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
       ? expectedParsed.licenses
       : [...new Set([...identifiedIds, ...licenseHeaderIds])];
     const allowGnuFamily = !expectedParsed && licenseHeaderIds.length === 0;
-    const exactSetRequired = Boolean(expectedParsed);
 
     if (baselineIds.length > 0) {
       for (const { entry, parsed } of manifestParsedList) {
-        if (
-          !isManifestCompatibleWithBaseline(parsed, baselineIds, allowGnuFamily, exactSetRequired)
-        ) {
+        if (!isManifestCompatibleWithBaseline(parsed, baselineIds, allowGnuFamily, expectedParsed)) {
           findings.push(
             createFinding({
               ruleId: 'license/manifest-mismatch',

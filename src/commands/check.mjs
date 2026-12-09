@@ -19,7 +19,7 @@ import {
   runAdapters,
 } from '../adapters/runner.mjs';
 import { DEFAULT_REFERENCES_DIR } from '../profiles.mjs';
-import { BINARY_EXTENSIONS, parseCsvList, runGitCommand } from '../utils.mjs';
+import { BINARY_EXTENSIONS, parseCsvList, resolveGitMergeBase, runGitCommand } from '../utils.mjs';
 import { checkFrontmatter, checkDiataxisFolders } from '../checks/frontmatter.mjs';
 import { checkFreshness } from '../checks/freshness.mjs';
 import { checkLinks } from '../checks/links.mjs';
@@ -67,10 +67,10 @@ function getChangedFiles(cwd, baseRef, isIgnored) {
 
   let diffOutput = '';
   if (baseRef) {
-    if (runGitCommand(['rev-parse', '--verify', baseRef], cwd) === null) {
-      throw new OperationalError(`Base git ref not found: ${baseRef}`);
+    const mergeBase = resolveGitMergeBase(cwd, baseRef);
+    if (!mergeBase) {
+      throw new OperationalError(`Base git ref not found or invalid: ${baseRef}`);
     }
-    const mergeBase = runGitCommand(['merge-base', baseRef, 'HEAD'], cwd)?.trim() || baseRef;
     const tracked = runGitCommand(['diff', '--name-only', '-z', mergeBase, '--'], cwd);
     if (tracked === null) {
       throw new OperationalError(`Could not compute git diff against ${baseRef}.`);
@@ -92,7 +92,13 @@ function getChangedFiles(cwd, baseRef, isIgnored) {
     const rel = toPosixPath(raw);
     if (!rel || isIgnored(rel)) continue;
     const abs = path.join(cwd, rel);
-    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+    let st;
+    try {
+      st = fs.lstatSync(abs);
+    } catch {
+      continue;
+    }
+    if (!st.isSymbolicLink() && st.isFile()) {
       candidates.add(rel);
     }
   }

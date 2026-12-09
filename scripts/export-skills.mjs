@@ -72,13 +72,49 @@ function discoverPluginSkills(sourceRoot) {
     .sort();
 }
 
-function collectDirectoryFiles(dirAbs, baseRelPosix, fileMap) {
+function assertContainedSource(sourceRoot, targetPath, label) {
+  let realSource;
+  try {
+    const rootStat = fs.lstatSync(sourceRoot);
+    if (rootStat.isSymbolicLink()) {
+      throw new ExportCliError(`Refusing symlinked source root: ${sourceRoot}`, 2);
+    }
+    realSource = fs.realpathSync(sourceRoot);
+  } catch (err) {
+    if (err instanceof ExportCliError) throw err;
+    throw new ExportCliError(`Invalid source root: ${sourceRoot}`, 2);
+  }
+
+  let lstat;
+  try {
+    lstat = fs.lstatSync(targetPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      throw new ExportCliError(`Source path not found: ${label}`, 2);
+    }
+    throw err;
+  }
+  if (lstat.isSymbolicLink()) {
+    throw new ExportCliError(`Refusing symbolic link in source: ${label}`, 2);
+  }
+  const realTarget = fs.realpathSync(targetPath);
+  if (realTarget !== realSource && !realTarget.startsWith(`${realSource}${path.sep}`)) {
+    throw new ExportCliError(`Refusing source path outside root: ${label}`, 2);
+  }
+}
+
+function collectDirectoryFiles(dirAbs, baseRelPosix, fileMap, sourceRoot) {
+  assertContainedSource(sourceRoot, dirAbs, baseRelPosix);
   for (const entry of fs.readdirSync(dirAbs, { withFileTypes: true })) {
     const childAbs = path.join(dirAbs, entry.name);
     const childRel = path.posix.join(baseRelPosix, entry.name);
+    if (entry.isSymbolicLink()) {
+      throw new ExportCliError(`Refusing symbolic link in source asset: ${childRel}`, 2);
+    }
     if (entry.isDirectory()) {
-      collectDirectoryFiles(childAbs, childRel, fileMap);
+      collectDirectoryFiles(childAbs, childRel, fileMap, sourceRoot);
     } else if (entry.isFile()) {
+      assertContainedSource(sourceRoot, childAbs, childRel);
       fileMap.set(childRel, readNormalizedFileBuffer(childAbs));
     }
   }
@@ -92,25 +128,14 @@ function resolveSharedAsset(sourceRoot, rootKind, relSubpath, fileMap, pendingMa
   if (absTarget !== allowedBase && !absTarget.startsWith(`${allowedBase}${path.sep}`)) {
     throw new ExportCliError(`Refusing path outside ${rootKind}/: ${relSubpath}`, 2);
   }
-  if (!fs.existsSync(absTarget)) {
-    throw new ExportCliError(`Referenced shared asset not found: ${rootKind}/${cleanRel}`, 2);
-  }
-
-  const allowedRealBase = fs.realpathSync(allowedBase);
-  const targetLstat = fs.lstatSync(absTarget);
-  if (targetLstat.isSymbolicLink()) {
-    throw new ExportCliError(`Refusing symbolic link in shared asset: ${rootKind}/${cleanRel}`, 2);
-  }
-  const targetReal = fs.realpathSync(absTarget);
-  if (targetReal !== allowedRealBase && !targetReal.startsWith(`${allowedRealBase}${path.sep}`)) {
-    throw new ExportCliError(`Refusing realpath outside ${rootKind}/: ${relSubpath}`, 2);
-  }
+  assertContainedSource(sourceRoot, allowedBase, `${rootKind}/`);
+  assertContainedSource(sourceRoot, absTarget, `${rootKind}/${cleanRel}`);
 
   const stat = fs.statSync(absTarget);
   const destRel = `${rootKind}/${cleanRel}`;
   if (stat.isDirectory()) {
     const before = [...fileMap.keys()];
-    collectDirectoryFiles(absTarget, destRel, fileMap);
+    collectDirectoryFiles(absTarget, destRel, fileMap, sourceRoot);
     for (const key of fileMap.keys()) {
       if (!before.includes(key) && key.endsWith('.md')) {
         pendingMarkdown.push(key);
@@ -132,6 +157,7 @@ function buildSkillBundle(sourceRoot, skillName) {
   if (!fs.existsSync(skillMdAbs)) {
     throw new ExportCliError(`Skill not found: ${skillName}`, 2);
   }
+  assertContainedSource(sourceRoot, skillMdAbs, `skills/${skillName}/SKILL.md`);
 
   const fileMap = new Map();
   const pendingMarkdown = [];
@@ -169,8 +195,18 @@ function buildSkillBundle(sourceRoot, skillName) {
 
   for (const sub of ['references', 'templates', 'scripts']) {
     const subAbs = path.join(skillDir, sub);
-    if (fs.existsSync(subAbs) && fs.statSync(subAbs).isDirectory()) {
-      collectDirectoryFiles(subAbs, sub, fileMap);
+    let subLstat;
+    try {
+      subLstat = fs.lstatSync(subAbs);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') continue;
+      throw err;
+    }
+    if (subLstat.isSymbolicLink()) {
+      throw new ExportCliError(`Refusing symbolic link in skill subdir: skills/${skillName}/${sub}`, 2);
+    }
+    if (subLstat.isDirectory()) {
+      collectDirectoryFiles(subAbs, sub, fileMap, sourceRoot);
     }
   }
 
@@ -198,22 +234,43 @@ function listFilesRecursive(dirAbs, baseRel = '') {
 }
 
 function assertNoSymlinkEscape(rootAbs, targetAbs) {
-  const realRoot = fs.realpathSync(rootAbs);
-  let cur = path.resolve(targetAbs);
-  while (cur !== path.resolve(rootAbs)) {
-    if (fs.existsSync(cur)) {
-      const lstat = fs.lstatSync(cur);
-      if (lstat.isSymbolicLink()) {
-        throw new ExportCliError(`Refusing destination symbolic link: ${cur}`, 2);
-      }
-      const realCur = fs.realpathSync(cur);
-      if (realCur !== realRoot && !realCur.startsWith(`${realRoot}${path.sep}`)) {
-        throw new ExportCliError(`Destination escapes target root: ${cur}`, 2);
-      }
+  let realRoot;
+  try {
+    const rootStat = fs.lstatSync(rootAbs);
+    if (rootStat.isSymbolicLink()) {
+      throw new ExportCliError(`Refusing destination symbolic link root: ${rootAbs}`, 2);
     }
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    cur = parent;
+    realRoot = fs.realpathSync(rootAbs);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return;
+    throw err;
+  }
+  const absRoot = path.resolve(rootAbs);
+  const absTarget = path.resolve(targetAbs);
+  const rel = path.relative(absRoot, absTarget);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new ExportCliError(`Destination escapes target root: ${targetAbs}`, 2);
+  }
+
+  let cur = absRoot;
+  for (const seg of rel.split(path.sep).filter(Boolean)) {
+    cur = path.join(cur, seg);
+    let lstat;
+    try {
+      lstat = fs.lstatSync(cur);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        break;
+      }
+      throw err;
+    }
+    if (lstat.isSymbolicLink()) {
+      throw new ExportCliError(`Refusing destination symbolic link: ${cur}`, 2);
+    }
+    const realCur = fs.realpathSync(cur);
+    if (realCur !== realRoot && !realCur.startsWith(`${realRoot}${path.sep}`)) {
+      throw new ExportCliError(`Destination escapes target root: ${cur}`, 2);
+    }
   }
 }
 
@@ -257,6 +314,7 @@ export function exportSkills({
       const destSkillDir = path.join(clientDir, skillName);
 
       if (check) {
+        assertNoSymlinkEscape(targetRoot, destSkillDir);
         if (!fs.existsSync(destSkillDir) || fs.lstatSync(destSkillDir).isSymbolicLink() || !fs.statSync(destSkillDir).isDirectory()) {
           drifted.push(`${SUPPORTED_CLIENTS[client]}/${skillName}/`);
           continue;
@@ -285,7 +343,9 @@ export function exportSkills({
 
       for (const [rel, buf] of bundle.entries()) {
         const destFile = path.join(destSkillDir, rel);
+        assertNoSymlinkEscape(targetRoot, destFile);
         fs.mkdirSync(path.dirname(destFile), { recursive: true });
+        assertNoSymlinkEscape(targetRoot, destFile);
         fs.writeFileSync(destFile, buf);
         writtenFiles++;
       }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding } from '../findings.mjs';
 import { parseAreasYaml, compileCodeowners } from '../parsers/areas-yaml.mjs';
+import { matchGlobLinear } from '../utils.mjs';
 
 export const REQUIRED_CODEOWNERS_LOCKS = [
   '/.github/',
@@ -32,21 +33,32 @@ function codeownersPatternMatches(pattern, probePath) {
   const core = pattern.replace(/^\/+/, '').replace(/\/+$/, '');
   if (!core) return true;
 
-  const escaped = core
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*\*/g, '::GLOBSTAR::')
-    .replace(/\*/g, '[^/]*')
-    .replace(/::GLOBSTAR::/g, '.*')
-    .replace(/\?/g, '[^/]');
-
   if (anchored) {
-    const rx = dirOnly ? new RegExp(`^${escaped}/`) : new RegExp(`^${escaped}(?:/.*)?$`);
-    return rx.test(probePath);
+    if (dirOnly) {
+      return matchGlobLinear(`${core}/**`, probePath);
+    }
+    return matchGlobLinear(core, probePath) || matchGlobLinear(`${core}/**`, probePath);
   }
-  const rx = dirOnly
-    ? new RegExp(`(?:^|/)${escaped}/`)
-    : new RegExp(`(?:^|/)${escaped}(?:/.*)?$`);
-  return rx.test(probePath);
+  if (dirOnly) {
+    return matchGlobLinear(`${core}/**`, probePath) || matchGlobLinear(`**/${core}/**`, probePath);
+  }
+  return (
+    matchGlobLinear(core, probePath) ||
+    matchGlobLinear(`${core}/**`, probePath) ||
+    matchGlobLinear(`**/${core}`, probePath) ||
+    matchGlobLinear(`**/${core}/**`, probePath)
+  );
+}
+
+const REQUIRED_LOCK_SET = new Set(REQUIRED_CODEOWNERS_LOCKS);
+
+function ruleTargetsLockedSubpath(rulePattern, lockPattern) {
+  if (!lockPattern.endsWith('/') || REQUIRED_LOCK_SET.has(rulePattern)) {
+    return false;
+  }
+  const lockPrefix = lockPattern.slice(1);
+  const normRule = rulePattern.replace(/^\/+/, '');
+  return normRule.startsWith(lockPrefix) && normRule !== lockPrefix;
 }
 
 function parseCodeownersRules(text) {
@@ -192,7 +204,10 @@ export function checkCodeowners({ cwd, isIgnored = () => false }) {
 
     const probePath = LOCK_PROBE_PATHS[lockPattern];
     for (let i = lockIdx + 1; i < rules.length; i++) {
-      if (codeownersPatternMatches(rules[i].pattern, probePath)) {
+      if (
+        codeownersPatternMatches(rules[i].pattern, probePath) ||
+        ruleTargetsLockedSubpath(rules[i].pattern, lockPattern)
+      ) {
         findings.push(
           createFinding({
             ruleId: 'codeowners/lock-overridden',

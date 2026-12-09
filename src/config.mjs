@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { OperationalError, toPosixPath } from './findings.mjs';
+import { matchGlobLinear } from './utils.mjs';
 
 export const VALID_MODES = ['oss', 'commercial', 'open-core'];
 export const VALID_TIERS = [1, 2, 3];
@@ -160,24 +161,23 @@ export function loadConfig(cwd) {
   };
 }
 
-function globToRegExp(pattern) {
+function createIgnoreMatcher(pattern) {
   const normalized = toPosixPath(pattern).replace(/^\//, '');
   const isDirPrefix = normalized.endsWith('/');
   const core = isDirPrefix ? normalized.slice(0, -1) : normalized;
-  const escaped = core
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\*\*/g, '::GLOBSTAR::')
-    .replace(/\*/g, '[^/]*')
-    .replace(/::GLOBSTAR::/g, '.*')
-    .replace(/\?/g, '[^/]');
+  if (!core) return () => false;
 
   if (isDirPrefix) {
-    return new RegExp(`^(?:.*/)?${escaped}(?:/.*)?$`);
+    return (rel) =>
+      matchGlobLinear(core, rel) ||
+      matchGlobLinear(`${core}/**`, rel) ||
+      matchGlobLinear(`**/${core}`, rel) ||
+      matchGlobLinear(`**/${core}/**`, rel);
   }
   if (!core.includes('/')) {
-    return new RegExp(`^(?:.*/)?${escaped}$`);
+    return (rel) => matchGlobLinear(core, rel) || matchGlobLinear(`**/${core}`, rel);
   }
-  return new RegExp(`^${escaped}$`);
+  return (rel) => matchGlobLinear(core, rel);
 }
 
 /** Load .docguardignore patterns and return a relative-path predicate. */
@@ -194,12 +194,12 @@ export function loadIgnoreMatchers(cwd) {
     if (!trimmed || trimmed.startsWith('#')) {
       continue;
     }
-    matchers.push(globToRegExp(trimmed));
+    matchers.push(createIgnoreMatcher(trimmed));
   }
 
   return (relPath) => {
     const normalized = toPosixPath(relPath);
-    return matchers.some((rx) => rx.test(normalized));
+    return matchers.some((fn) => fn(normalized));
   };
 }
 

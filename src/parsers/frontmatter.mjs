@@ -182,6 +182,17 @@ export function parseFrontmatter(markdownText) {
     }
 
     const key = kvMatch[1];
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      return {
+        hasFrontmatter: true,
+        data: null,
+        error: `Forbidden prototype key "${key}" in frontmatter at line ${lineNumber}.`,
+        body: lines.slice(endIdx + 1).join('\n'),
+        startLine: 1,
+        endLine: endIdx + 1,
+        keyLines,
+      };
+    }
     const rawVal = stripUnquotedComment(kvMatch[2]);
     keyLines[key] = lineNumber;
 

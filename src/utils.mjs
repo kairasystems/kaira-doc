@@ -27,16 +27,154 @@ export function parseCsvList(raw) {
 
 /**
  * Resolve targetPath relative to baseDir (or rootDir) and return null if the
- * resolved path escapes rootDir.
+ * resolved path escapes rootDir lexically or via symlinks.
  */
 export function resolveContainedPath(rootDir, targetPath, baseDir = rootDir) {
   const absRoot = path.resolve(rootDir);
   const absTarget = path.resolve(baseDir, targetPath);
   const rel = path.relative(absRoot, absTarget);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     return null;
   }
+  return assertContainedRealpath(absRoot, absTarget);
+}
+
+/**
+ * Verify every existing component between rootDir and targetPath is free of
+ * symlink escapes (including dangling symlinks via lstatSync). Returns absTarget or null.
+ */
+export function assertContainedRealpath(rootDir, targetPath) {
+  const absRoot = path.resolve(rootDir);
+  const absTarget = path.resolve(targetPath);
+  const rel = path.relative(absRoot, absTarget);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    return null;
+  }
+
+  let realRoot;
+  try {
+    const rootStat = fs.lstatSync(absRoot);
+    if (rootStat.isSymbolicLink()) return null;
+    realRoot = fs.realpathSync(absRoot);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return absTarget;
+    }
+    throw err;
+  }
+
+  if (!rel) return absTarget;
+
+  const segments = rel.split(path.sep).filter(Boolean);
+  let cur = absRoot;
+  for (const seg of segments) {
+    cur = path.join(cur, seg);
+    let st;
+    try {
+      st = fs.lstatSync(cur);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        break;
+      }
+      throw err;
+    }
+    if (st.isSymbolicLink()) {
+      return null;
+    }
+    const realCur = fs.realpathSync(cur);
+    if (realCur !== realRoot && !realCur.startsWith(`${realRoot}${path.sep}`)) {
+      return null;
+    }
+  }
   return absTarget;
+}
+
+/**
+ * Validate a git base ref without option injection and resolve its merge-base commit SHA.
+ * Returns null if outside a git repo or ref cannot be resolved cleanly.
+ */
+export function resolveGitMergeBase(cwd, baseRef) {
+  if (typeof baseRef !== 'string') return null;
+  const trimmed = baseRef.trim();
+  if (!trimmed || trimmed.startsWith('-')) {
+    return null;
+  }
+  const resolved = runGitCommand(
+    ['rev-parse', '--verify', '--end-of-options', `${trimmed}^{commit}`],
+    cwd,
+  )?.trim();
+  if (!resolved || !/^[0-9a-f]{40,64}$/i.test(resolved)) {
+    return null;
+  }
+  const mergeBase = runGitCommand(['merge-base', resolved, 'HEAD'], cwd)?.trim();
+  if (mergeBase && /^[0-9a-f]{40,64}$/i.test(mergeBase)) {
+    return mergeBase;
+  }
+  return resolved;
+}
+
+function tokenizeGlob(pattern) {
+  const collapsed = pattern.replace(/\*{3,}/g, '**');
+  const tokens = [];
+  for (let i = 0; i < collapsed.length; i++) {
+    const ch = collapsed[i];
+    if (ch === '*') {
+      if (collapsed[i + 1] === '*') {
+        tokens.push({ type: 'globstar' });
+        i++;
+      } else {
+        tokens.push({ type: 'star' });
+      }
+    } else if (ch === '?') {
+      tokens.push({ type: 'qmark' });
+    } else {
+      tokens.push({ type: 'lit', ch });
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Linear-time O(P * T) glob matcher supporting '**', '*', and '?' without regex backtracking.
+ */
+export function matchGlobLinear(pattern, text) {
+  const tokens = tokenizeGlob(pattern);
+  const n = text.length;
+  let prev = new Uint8Array(n + 1);
+  prev[0] = 1;
+
+  for (const tok of tokens) {
+    const curr = new Uint8Array(n + 1);
+    if (tok.type === 'globstar') {
+      let seen = 0;
+      for (let j = 0; j <= n; j++) {
+        if (prev[j]) seen = 1;
+        curr[j] = seen;
+      }
+    } else if (tok.type === 'star') {
+      for (let j = 0; j <= n; j++) {
+        if (prev[j]) curr[j] = 1;
+        if (j > 0 && curr[j - 1] && text[j - 1] !== '/') {
+          curr[j] = 1;
+        }
+      }
+    } else if (tok.type === 'qmark') {
+      for (let j = 1; j <= n; j++) {
+        if (prev[j - 1] && text[j - 1] !== '/') {
+          curr[j] = 1;
+        }
+      }
+    } else {
+      for (let j = 1; j <= n; j++) {
+        if (prev[j - 1] && text[j - 1] === tok.ch) {
+          curr[j] = 1;
+        }
+      }
+    }
+    prev = curr;
+  }
+
+  return prev[n] === 1;
 }
 
 /** Parse a YYYY-MM-DD calendar date or Date into a UTC midnight Date. */

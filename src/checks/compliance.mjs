@@ -4,7 +4,7 @@ import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseFrontmatter } from '../parsers/frontmatter.mjs';
 import { findMissingRunbookSections, parseIsoDateUtc } from './frontmatter.mjs';
 import { checkCodeowners } from './codeowners.mjs';
-import { resolveContainedPath, resolveNowUtc } from '../utils.mjs';
+import { readTextFileIfPresent, resolveContainedPath, resolveNowUtc } from '../utils.mjs';
 
 const MS_PER_DAY = 86_400_000;
 const PUBLIC_PLANE_MODES = new Set(['oss', 'open-core']);
@@ -113,11 +113,11 @@ function checkPublicPlaneIsolation({ cwd, mode, packs, isIgnored }) {
 }
 
 function readExistingFile(cwd, relPath) {
-  const absPath = path.join(cwd, relPath);
-  if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+  const safePath = resolveContainedPath(cwd, relPath);
+  if (!safePath) {
     return null;
   }
-  return fs.readFileSync(absPath, 'utf8').replace(/^\uFEFF/, '');
+  return readTextFileIfPresent(safePath);
 }
 
 function validateCraScope(cwd, findings) {
@@ -937,7 +937,7 @@ function validateSoc2Codeowners(cwd, isIgnored, findings) {
     return;
   }
 
-  const codeownersFindings = checkCodeowners({ cwd, isIgnored });
+  const codeownersFindings = checkCodeowners({ cwd, isIgnored: () => false });
   const lockFailures = codeownersFindings.filter((f) => CODEOWNERS_LOCK_RULES.has(f.ruleId));
   if (lockFailures.length > 0) {
     findings.push(

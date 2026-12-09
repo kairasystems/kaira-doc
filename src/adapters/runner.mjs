@@ -69,11 +69,13 @@ export function defaultExecAdapter(binary, args, { cwd, timeoutMs = 30000 } = {}
         spawnError: err.message ?? String(err),
       };
     }
+    const isExecFailure =
+      err?.code === 'ETIMEDOUT' || err?.code === 'ENOBUFS' || Boolean(err?.signal);
     return {
       exitCode: typeof err?.status === 'number' ? err.status : 1,
       stdout: typeof err?.stdout === 'string' ? err.stdout : '',
       stderr: typeof err?.stderr === 'string' ? err.stderr : err?.message ?? String(err),
-      spawnError: null,
+      spawnError: isExecFailure ? (err?.message ?? err?.code ?? String(err.signal)) : null,
     };
   }
 }
@@ -283,46 +285,53 @@ function findOpenApiSpec(cwd, targetFiles, changedOnly = false) {
   return null;
 }
 
+function toSafeOperand(relPath) {
+  const posix = toPosixPath(relPath);
+  return posix.startsWith('-') ? `./${posix}` : posix;
+}
+
 const ADAPTER_SPECS = {
   'markdownlint-cli2': {
     hasScope: ({ mdFiles }) => mdFiles.length > 0,
     emptyMessage: 'No Markdown files in scope; markdownlint-cli2 skipped.',
-    buildArgs: ({ mdFiles }) => mdFiles,
+    buildArgs: ({ mdFiles }) => mdFiles.map(toSafeOperand),
     normalize: (res) => ({ parseError: null, findings: normalizeMarkdownlint(res) }),
   },
   vale: {
     hasScope: ({ mdFiles }) => mdFiles.length > 0,
     emptyMessage: 'No Markdown files in scope; vale skipped.',
-    buildArgs: ({ mdFiles }) => ['--output=JSON', ...mdFiles],
+    buildArgs: ({ mdFiles }) => ['--output=JSON', '--', ...mdFiles.map(toSafeOperand)],
     normalize: (res) => normalizeVale(res),
   },
   lychee: {
     hasScope: ({ mdFiles }) => mdFiles.length > 0,
     emptyMessage: 'No Markdown files in scope; lychee skipped.',
-    buildArgs: ({ mdFiles }) => ['--format', 'json', '--no-progress', ...mdFiles],
+    buildArgs: ({ mdFiles }) => ['--format', 'json', '--no-progress', '--', ...mdFiles.map(toSafeOperand)],
     normalize: (res) => normalizeLychee(res),
   },
   actionlint: {
     hasScope: ({ workflowFiles }) => workflowFiles.length > 0,
     emptyMessage: 'No GitHub Actions workflow files in scope; actionlint skipped.',
-    buildArgs: ({ workflowFiles }) => ['-format', '{{json .}}', ...workflowFiles],
+    buildArgs: ({ workflowFiles }) => ['-format', '{{json .}}', '--', ...workflowFiles.map(toSafeOperand)],
     normalize: (res) => normalizeActionlint(res),
   },
   zizmor: {
     hasScope: ({ workflowFiles }) => workflowFiles.length > 0,
     emptyMessage: 'No GitHub Actions workflow files in scope; zizmor skipped.',
-    buildArgs: ({ workflowFiles }) => ['--format', 'json', ...workflowFiles],
+    buildArgs: ({ workflowFiles }) => ['--format', 'json', '--', ...workflowFiles.map(toSafeOperand)],
     normalize: (res) => normalizeZizmor(res),
   },
   oasdiff: {
-    hasScope: ({ openApiSpec, baseRef }) => Boolean(openApiSpec && baseRef),
+    hasScope: ({ openApiSpec, baseRef }) =>
+      Boolean(openApiSpec && baseRef && !String(baseRef).trim().startsWith('-')),
     emptyMessage: 'No OpenAPI specification + --base ref in scope; oasdiff skipped.',
     buildArgs: ({ openApiSpec, baseRef }) => [
       'breaking',
       '--format',
       'json',
-      `${baseRef}:${openApiSpec}`,
-      openApiSpec,
+      '--',
+      `${baseRef}:${toSafeOperand(openApiSpec)}`,
+      toSafeOperand(openApiSpec),
     ],
     normalize: (res, { openApiSpec }) => normalizeOasdiff(res, openApiSpec),
   },
@@ -347,6 +356,16 @@ function runSingleOptionalAdapter(scope) {
   const res = execAdapter(adapter, spec.buildArgs(scope), { cwd });
   const { parseError, findings: parsedFindings } = spec.normalize(res, scope);
   if (parsedFindings.length > 0) {
+    if (res.spawnError) {
+      return [
+        ...parsedFindings,
+        createFinding({
+          ruleId: `adapter/${adapter}`,
+          severity: 'error',
+          message: `${adapter} execution failed (exit ${res.exitCode}): ${summarizeOutput(res.stdout, res.stderr, res.spawnError)}`,
+        }),
+      ];
+    }
     return parsedFindings;
   }
   if (res.exitCode !== 0 || res.spawnError) {
@@ -391,12 +410,24 @@ export function runAdapters({
   const changedOnly = Boolean(options['changed-only']);
   const mdFiles = targetFiles.filter((f) => /\.(?:md|mdx)$/i.test(f));
   const workflowFiles = targetFiles.filter((f) =>
-    /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i.test(toPosixPath(f)),
+    /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(toPosixPath(f)),
   );
   const openApiSpec = findOpenApiSpec(cwd, targetFiles, changedOnly);
+  const knownAdapterSet = new Set(OPTIONAL_ADAPTERS);
 
   for (const req of requiredSet) {
     if (req === 'doctest' || req.startsWith('doctest:')) continue;
+    if (!knownAdapterSet.has(req)) {
+      findings.push(
+        createFinding({
+          ruleId: 'adapter/required-missing',
+          severity: 'error',
+          message: `Unknown required adapter "${req}". Expected one of: ${OPTIONAL_ADAPTERS.join(', ')}, doctest, doctest:<lang>.`,
+          remediation: 'Remove the unknown adapter from --require or .doc-guard.json.',
+        }),
+      );
+      continue;
+    }
     if (!probeCommand(req)) {
       findings.push(
         createFinding({
@@ -459,22 +490,32 @@ export function runAdapters({
     }
   }
 
-  if (requiredSet.has('doctest') && doctestLangSet.size === 0) {
-    const detected = detectLanguages(cwd, { referencesDir });
-    for (const lang of detected.languages) {
-      doctestLangSet.add(lang);
-    }
-    if (doctestLangSet.size === 0) {
-      findings.push(
-        createFinding({
-          ruleId: 'adapter/required-missing',
-          severity: 'error',
-          message: 'Required "doctest" adapter could not run because no repository languages were configured or detected.',
-          remediation: 'Configure "languages" in .doc-guard.json or run "doc-guard init".',
-        }),
+  if (requiredSet.has('doctest')) {
+    const hasSupportedConfigured = [...doctestLangSet].some((lang) =>
+      Boolean(getProfileByLanguage(lang, profiles)),
+    );
+    if (!hasSupportedConfigured) {
+      const detected = detectLanguages(cwd, { referencesDir });
+      for (const lang of detected.languages) {
+        doctestLangSet.add(lang);
+      }
+      const hasAnySupported = [...doctestLangSet].some((lang) =>
+        Boolean(getProfileByLanguage(lang, profiles)),
       );
+      if (!hasAnySupported) {
+        findings.push(
+          createFinding({
+            ruleId: 'adapter/required-missing',
+            severity: 'error',
+            message: 'Required "doctest" adapter could not run because no supported repository languages were configured or detected.',
+            remediation: 'Configure supported "languages" in .doc-guard.json or run "doc-guard init".',
+          }),
+        );
+      }
     }
   }
+
+  const doctestsDisabled = Boolean(options['no-doctests']) || config?.rules?.runDoctests === false;
 
   for (const lang of doctestLangSet) {
     const profile = getProfileByLanguage(lang, profiles);
@@ -482,13 +523,15 @@ export function runAdapters({
 
     const langRequired =
       requiredSet.has('doctest') || requiredDoctestLangs.has(lang);
-    if (changedOnly && !langRequired) {
+    if ((changedOnly || doctestsDisabled) && !langRequired) {
       findings.push(
         createFinding({
           ruleId: `adapter/doctest-${lang}`,
           severity: 'note',
           status: 'skipped',
-          message: `--changed-only enabled; repo-wide doctest runner for "${lang}" skipped.`,
+          message: doctestsDisabled
+            ? `Doctests disabled; native doctest runner for "${lang}" skipped.`
+            : `--changed-only enabled; repo-wide doctest runner for "${lang}" skipped.`,
         }),
       );
       continue;

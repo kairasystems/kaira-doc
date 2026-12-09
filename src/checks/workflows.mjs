@@ -7,13 +7,22 @@ const FULL_SHA_RX = /^[0-9a-f]{40}$/i;
 const UNTRUSTED_EXPR_RX =
   /\$\{\{[^}]*\b(?:github\.event\.(?:issue|pull_request|comment|review|review_comment|discussion)\.(?:title|body)|github\.event\.pull_request\.head\.ref|github\.event\.(?:commits(?:\[[^\]]+\])?|head_commit)\.message|github\.head_ref)\b[^}]*\}\}/;
 const UNTRUSTED_HEAD_REF_RX =
-  /(?:github\.event\.pull_request\.head\.(?:sha|ref)|refs\/pull\/\$\{\{[^}]+\}\}\/merge)/;
+  /(?:github\.event\.pull_request\.head\.(?:sha|ref)|github\.head_ref|refs\/pull\/\$\{\{[^}]+\}\}\/(?:merge|head))/;
 
 function stripYamlComment(raw) {
   let quote = null;
+  let escaped = false;
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
     if (quote) {
+      if (quote === '"' && escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quote === '"' && ch === '\\') {
+        escaped = true;
+        continue;
+      }
       if (ch === quote) quote = null;
     } else if (ch === '"' || ch === "'") {
       quote = ch;
@@ -45,7 +54,7 @@ function hasPullRequestTargetTrigger(lines) {
     const indent = rawLine.match(/^(\s*)/)[1].length;
 
     if (indent === 0) {
-      const topOn = cleaned.match(/^on\s*:\s*(.*)$/);
+      const topOn = cleaned.match(/^(?:"on"|'on'|on)\s*:\s*(.*)$/);
       if (topOn) {
         const val = topOn[1].trim();
         if (/\bpull_request_target\b/.test(val)) {
@@ -60,7 +69,7 @@ function hasPullRequestTargetTrigger(lines) {
     }
 
     if (inOnBlock && indent > onIndent) {
-      if (/^(?:-\s*)?pull_request_target\b/.test(cleaned)) {
+      if (/^(?:-\s*)?["']?pull_request_target["']?\b/.test(cleaned)) {
         return true;
       }
     } else if (inOnBlock && indent <= onIndent) {
@@ -68,6 +77,24 @@ function hasPullRequestTargetTrigger(lines) {
     }
   }
   return false;
+}
+
+function flushStepCheck(step, isPrTarget, posix, findings) {
+  if (!step || !isPrTarget || !step.hasCheckoutUses) return;
+  for (const { line, text } of step.refLines) {
+    if (UNTRUSTED_HEAD_REF_RX.test(text)) {
+      findings.push(
+        createFinding({
+          ruleId: 'workflows/pull-request-target-checkout',
+          severity: 'error',
+          message: 'pull_request_target workflow checks out untrusted PR head ref.',
+          file: posix,
+          line,
+          remediation: 'Use pull_request without privileged secrets, or avoid checking out untrusted PR head refs.',
+        }),
+      );
+    }
+  }
 }
 
 /** Check GitHub Actions workflows for SHA pinning, least-privilege permissions, pull_request_target hazards, and expression injection. */
@@ -89,8 +116,7 @@ export function checkWorkflows({ cwd, targetFiles }) {
 
     let inRunBlock = false;
     let runIndent = -1;
-    let inCheckoutWith = false;
-    let checkoutIndent = -1;
+    let currentStep = null;
 
     for (let i = 0; i < lines.length; i++) {
       const lineNumber = i + 1;
@@ -125,7 +151,8 @@ export function checkWorkflows({ cwd, targetFiles }) {
         hasTopLevelPermissions = true;
       }
 
-      if (/^permissions\s*:\s*write-all\b/i.test(cleaned)) {
+      const permMatch = cleaned.match(/^permissions\s*:\s*(.+)$/);
+      if (permMatch && /^write-all\b/i.test(unquoteYaml(permMatch[1]))) {
         findings.push(
           createFinding({
             ruleId: 'workflows/excessive-permissions',
@@ -138,15 +165,25 @@ export function checkWorkflows({ cwd, targetFiles }) {
         );
       }
 
-      if (inCheckoutWith && indent <= checkoutIndent && !cleaned.startsWith('with:')) {
-        inCheckoutWith = false;
+      const isListDash = cleaned.startsWith('- ') || cleaned === '-';
+      if (isListDash) {
+        flushStepCheck(currentStep, isPrTarget, posix, findings);
+        currentStep = { indent, hasCheckoutUses: false, inWith: false, withIndent: -1, refLines: [] };
+      } else if (currentStep && indent <= currentStep.indent) {
+        flushStepCheck(currentStep, isPrTarget, posix, findings);
+        currentStep = null;
+      }
+
+      if (currentStep?.inWith && indent <= currentStep.withIndent) {
+        currentStep.inWith = false;
       }
 
       const usesMatch = cleaned.match(/^(?:-\s*)?uses\s*:\s*(.+)$/);
       if (usesMatch) {
         const ref = unquoteYaml(usesMatch[1]);
-        inCheckoutWith = ref.startsWith('actions/checkout@');
-        checkoutIndent = indent;
+        if (currentStep && ref.startsWith('actions/checkout@')) {
+          currentStep.hasCheckoutUses = true;
+        }
 
         if (!ref.startsWith('./') && !ref.startsWith('docker://')) {
           const atIdx = ref.lastIndexOf('@');
@@ -167,27 +204,23 @@ export function checkWorkflows({ cwd, targetFiles }) {
         continue;
       }
 
-      if (isPrTarget && inCheckoutWith && /^ref\s*:/.test(cleaned)) {
-        if (UNTRUSTED_HEAD_REF_RX.test(cleaned)) {
-          findings.push(
-            createFinding({
-              ruleId: 'workflows/pull-request-target-checkout',
-              severity: 'error',
-              message: 'pull_request_target workflow checks out untrusted PR head ref.',
-              file: posix,
-              line: lineNumber,
-              remediation: 'Use pull_request without privileged secrets, or avoid checking out untrusted PR head refs.',
-            }),
-          );
-        }
+      if (currentStep && /^(?:-\s*)?with\s*:\s*$/.test(cleaned)) {
+        currentStep.inWith = true;
+        currentStep.withIndent = isListDash ? indent + 2 : indent;
+        continue;
+      }
+
+      if (currentStep?.inWith && /^ref\s*:/.test(cleaned)) {
+        currentStep.refLines.push({ line: lineNumber, text: cleaned });
+        continue;
       }
 
       const runMatch = cleaned.match(/^(?:-\s*)?run\s*:\s*(.*)$/);
       if (runMatch) {
         const runVal = runMatch[1].trim();
-        if (/^[|>][+-]?$/.test(runVal)) {
+        if (/^[|>](?:[+-]?\d+|\d+[+-]?|[+-]?)$/.test(runVal)) {
           inRunBlock = true;
-          runIndent = indent;
+          runIndent = isListDash ? indent + 2 : indent;
         } else if (UNTRUSTED_EXPR_RX.test(runVal)) {
           findings.push(
             createFinding({
@@ -202,6 +235,8 @@ export function checkWorkflows({ cwd, targetFiles }) {
         }
       }
     }
+
+    flushStepCheck(currentStep, isPrTarget, posix, findings);
 
     if (!hasTopLevelPermissions) {
       findings.push(
