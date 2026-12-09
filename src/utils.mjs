@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { OperationalError } from './findings.mjs';
 
@@ -58,6 +59,14 @@ export function resolveNowUtc(now) {
   }
   const source = now instanceof Date ? now : new Date();
   return new Date(Date.UTC(source.getUTCFullYear(), source.getUTCMonth(), source.getUTCDate()));
+}
+
+/** Read a regular UTF-8 text file if present and strip any leading BOM, or return null. */
+export function readTextFileIfPresent(filePath) {
+  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    return null;
+  }
+  return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
 }
 
 /**

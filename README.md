@@ -27,6 +27,7 @@ node --test
 | [`adr-architect`](skills/adr-architect/SKILL.md) | User-invoked | Immutable Archiving ADR creation, supersession, and indexing |
 | [`release-changelog-curator`](skills/release-changelog-curator/SKILL.md) | User-invoked | Keep a Changelog drafts, `[OSS]`/`[Enterprise]` tags, redacted notes |
 | [`repo-security-hardener`](skills/repo-security-hardener/SKILL.md) | User-invoked | Actions SHA pinning, `CODEOWNERS` locks, Trojan-Source & CRA/SOC 2 diffs |
+| [`license-advisor`](skills/license-advisor/SKILL.md) | User-invoked | 8-question SPDX 3.29 license selection, DCO/CLA, and multi-artifact guidance |
 
 Export self-contained, symlink-free client bundles to `.agents/skills/`, `.claude/skills/`, `.gemini/skills/`, and `.github/skills/`:
 

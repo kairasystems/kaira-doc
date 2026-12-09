@@ -1,12 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-
-function readTextSafe(filePath) {
-  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-    return null;
-  }
-  return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
-}
+import { readTextFileIfPresent } from '../utils.mjs';
 
 function stripTomlComment(line) {
   let quote = null;
@@ -121,7 +115,7 @@ function parseTomlSections(content) {
 }
 
 function parseJsonLicense(cwd, filename, ecosystem) {
-  const raw = readTextSafe(path.join(cwd, filename));
+  const raw = readTextFileIfPresent(path.join(cwd, filename));
   if (raw === null) return null;
   try {
     const data = JSON.parse(raw);
@@ -140,7 +134,7 @@ function parseJsonLicense(cwd, filename, ecosystem) {
 }
 
 function parseCargoManifest(cwd) {
-  const raw = readTextSafe(path.join(cwd, 'Cargo.toml'));
+  const raw = readTextFileIfPresent(path.join(cwd, 'Cargo.toml'));
   if (raw === null) return null;
   const sections = parseTomlSections(raw);
   const pkg = sections.get('package');
@@ -164,7 +158,7 @@ function parseInlineTableField(inlineText, fieldName) {
 }
 
 function parsePyprojectManifest(cwd) {
-  const raw = readTextSafe(path.join(cwd, 'pyproject.toml'));
+  const raw = readTextFileIfPresent(path.join(cwd, 'pyproject.toml'));
   if (raw === null) return null;
   const sections = parseTomlSections(raw);
   const project = sections.get('project');
@@ -239,7 +233,7 @@ function parseCsharpManifests(cwd) {
 
   const results = [];
   for (const filename of candidates) {
-    const raw = readTextSafe(path.join(cwd, filename));
+    const raw = readTextFileIfPresent(path.join(cwd, filename));
     if (raw === null) continue;
     const cleaned = stripXmlComments(raw);
     const expression = extractXmlTag(cleaned, 'PackageLicenseExpression');
@@ -256,7 +250,7 @@ function parseCsharpManifests(cwd) {
 }
 
 function parsePomManifest(cwd) {
-  const raw = readTextSafe(path.join(cwd, 'pom.xml'));
+  const raw = readTextFileIfPresent(path.join(cwd, 'pom.xml'));
   if (raw === null) return null;
   const cleaned = stripXmlComments(raw);
   const licensesBlock = cleaned.match(/<licenses>([\s\S]*?)<\/licenses>/i);
@@ -312,7 +306,7 @@ function extractTomlQuotedStrings(text) {
  * Parse root REUSE.toml metadata (version and [[annotations]]) read-only without crawling source files.
  */
 export function parseReuseToml(cwd) {
-  const raw = readTextSafe(path.join(cwd, 'REUSE.toml'));
+  const raw = readTextFileIfPresent(path.join(cwd, 'REUSE.toml'));
   if (raw === null) {
     return { exists: false, version: null, annotations: [] };
   }

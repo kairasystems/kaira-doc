@@ -346,9 +346,18 @@ describe('7 specialized skills (ADR-0007 & ADR-0004 §3)', () => {
     );
     assert.ok(
       Array.isArray(pluginManifest.suggestedPrompts) &&
+        pluginManifest.suggestedPrompts.length <= 3 &&
         pluginManifest.suggestedPrompts.some((p) => p.includes('license-advisor')),
-      'plugin.json suggestedPrompts must include license-advisor',
+      'plugin.json suggestedPrompts must have at most 3 prompts and include license-advisor',
     );
+
+    const readmeText = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+    for (const skillName of ALL_SKILLS) {
+      assert.ok(
+        readmeText.includes(`skills/${skillName}/SKILL.md`),
+        `README.md must list skills/${skillName}/SKILL.md`,
+      );
+    }
   });
 });
 

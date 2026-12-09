@@ -100,15 +100,7 @@ function tokenizeSpdx(input) {
       }
     }
 
-    if (body.includes(':')) {
-      if (plus || !LICENSE_REF_RX.test(body)) {
-        return { ok: false, error: `Invalid LicenseRef/DocumentRef token "${raw}".`, position: start };
-      }
-      tokens.push({ type: 'ID', value: raw, baseId: body, plus: false, isRef: true, position: start });
-      continue;
-    }
-
-    if (body.startsWith('LicenseRef-') || body.startsWith('DocumentRef-')) {
+    if (body.includes(':') || body.startsWith('LicenseRef-') || body.startsWith('DocumentRef-')) {
       if (plus || !LICENSE_REF_RX.test(body)) {
         return { ok: false, error: `Invalid LicenseRef/DocumentRef token "${raw}".`, position: start };
       }

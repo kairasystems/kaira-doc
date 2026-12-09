@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding } from '../findings.mjs';
+import { readTextFileIfPresent } from '../utils.mjs';
 import { loadLicenseCatalog, parseSpdxExpression } from '../parsers/spdx.mjs';
 import { parseRootManifestLicenses, parseReuseToml } from '../parsers/manifests.mjs';
 import { LICENSE_VARIANTS } from './matrix.mjs';
@@ -175,11 +176,11 @@ function validateSpdxSource(expr, file, line, catalog, findings) {
 }
 
 function findReadmeOpenSourceClaim(cwd) {
-  const readmePath = path.join(cwd, 'README.md');
-  if (!fs.existsSync(readmePath) || !fs.statSync(readmePath).isFile()) {
+  const raw = readTextFileIfPresent(path.join(cwd, 'README.md'));
+  if (raw === null) {
     return null;
   }
-  const lines = fs.readFileSync(readmePath, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
+  const lines = raw.split(/\r?\n/);
   for (let idx = 0; idx < lines.length; idx++) {
     const scrubbed = lines[idx]
       .replace(/\bnon-open-source\b/gi, '')
@@ -195,10 +196,8 @@ const NOTICE_VARIANTS = ['NOTICE', 'NOTICE.txt', 'NOTICE.md'];
 
 function hasNonEmptyNotice(cwd) {
   for (const variant of NOTICE_VARIANTS) {
-    const absPath = path.join(cwd, variant);
-    if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
-    const text = fs.readFileSync(absPath, 'utf8').replace(/^\uFEFF/, '');
-    if (text.trim().length > 0) return true;
+    const text = readTextFileIfPresent(path.join(cwd, variant));
+    if (text !== null && text.trim().length > 0) return true;
   }
   return false;
 }
@@ -251,13 +250,10 @@ function checkOpenCoreBoundary(cwd, tier, rootContent, findings) {
   let eeContent = null;
 
   for (const rel of eeCandidates) {
-    const abs = path.join(cwd, rel);
-    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-      const text = fs.readFileSync(abs, 'utf8').replace(/^\uFEFF/, '').trim();
-      if (text.length > 0) {
-        eeContent = text;
-        break;
-      }
+    const text = readTextFileIfPresent(path.join(cwd, rel))?.trim();
+    if (text) {
+      eeContent = text;
+      break;
     }
   }
 
@@ -283,12 +279,9 @@ function checkOpenCoreBoundary(cwd, tier, rootContent, findings) {
     );
   }
 
-  const contribPath = path.join(cwd, 'CONTRIBUTING.md');
-  let hasDcoOrCla = false;
-  if (fs.existsSync(contribPath) && fs.statSync(contribPath).isFile()) {
-    const contribText = fs.readFileSync(contribPath, 'utf8').replace(/^\uFEFF/, '');
-    hasDcoOrCla = DCO_CLA_SIGNALS.some((rx) => rx.test(contribText));
-  }
+  const contribText = readTextFileIfPresent(path.join(cwd, 'CONTRIBUTING.md'));
+  const hasDcoOrCla =
+    contribText !== null && DCO_CLA_SIGNALS.some((rx) => rx.test(contribText));
   if (!hasDcoOrCla) {
     findings.push(
       createFinding({
@@ -315,10 +308,8 @@ function prefixHasLicenseFile(cwd, prefix, expectedIds, catalog) {
   }
 
   for (const variant of LICENSE_VARIANTS) {
-    const abs = path.join(resolvedPrefix, variant);
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
-    const text = fs.readFileSync(abs, 'utf8').replace(/^\uFEFF/, '').trim();
-    if (text.length === 0) continue;
+    const text = readTextFileIfPresent(path.join(resolvedPrefix, variant))?.trim();
+    if (!text) continue;
 
     const detected = identifyLicenseText(text, catalog);
     if (detected.length > 0) {
@@ -458,7 +449,7 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
   const licenseHeaderIds = [];
 
   if (licenseFile) {
-    content = fs.readFileSync(path.join(cwd, licenseFile), 'utf8').replace(/^\uFEFF/, '');
+    content = readTextFileIfPresent(path.join(cwd, licenseFile)) ?? '';
     if (isBareOrEmptyLicense(content, catalog)) {
       rootBare = true;
       findings.push(
