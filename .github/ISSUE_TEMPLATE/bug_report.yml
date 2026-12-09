@@ -1,0 +1,41 @@
+name: Bug Report
+description: Report a bug in doc-guard CLI, checks, skills, templates, or skill exporter
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the unexpected behavior.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command executed
+      placeholder: "node bin/doc-guard.mjs check --format json"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual behavior
+      description: Include expected exit code/findings and actual output.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction steps
+      description: Files, config (.doc-guard.json), and steps to reproduce.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Node.js version (`node -v`) and operating system.
+      placeholder: "Node v20.x / Windows 11 or Ubuntu 24.04"
+    validations:
+      required: true

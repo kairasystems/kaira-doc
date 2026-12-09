@@ -1,0 +1,15 @@
+{
+  "mode": "oss",
+  "tier": 2,
+  "languages": [
+    "typescript"
+  ],
+  "compliance": [],
+  "require": [],
+  "rules": {
+    "license": {
+      "expected": "MIT"
+    }
+  },
+  "bannedTerms": []
+}

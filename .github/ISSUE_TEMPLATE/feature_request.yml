@@ -1,0 +1,31 @@
+name: Feature Request
+description: Propose a new doc-guard check, CLI option, language profile, or skill improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What documentation, governance, or licensing gap does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the CLI flags, rule IDs, config fields, or skill behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Mode / Tier impact
+      options:
+        - All modes & tiers
+        - OSS / Open-Core only
+        - Commercial only
+        - Tier 2+ only
+        - Opt-in compliance pack (cra / soc2)
+    validations:
+      required: true

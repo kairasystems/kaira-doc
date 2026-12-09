@@ -37,10 +37,18 @@ node scripts/export-skills.mjs --target <repo-dir>
 
 ## Documentation Map
 
+- [Tutorial: Getting Started](docs/tutorials/getting-started.md) — 5-minute walkthrough from `doctor` and `init` to `check` and `adr new`.
+- [How-To: GitHub & Forgejo Setup](docs/how-to/github-and-forgejo-setup.md) — Hardened CI workflows, `CODEOWNERS` locks, and issue/PR templates for both forges.
+- [Reference: CLI & Configuration](docs/reference/cli-and-config.md) — Complete `doc-guard` subcommands, flags, exit codes, `.doc-guard.json`, and rule namespaces.
+- [Explanation: Architecture & Governance](docs/explanation/architecture-and-governance.md) — Rationale for deterministic checks, Tier × Mode gating, and immutable ADRs.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System layers, `doc-guard` pipeline, SSoT packaging, and sibling seams.
 - [GLOSSARY.md](GLOSSARY.md) — Canonical domain vocabulary and accountability boundaries.
 - [CONSTRAINTS.md](CONSTRAINTS.md) — Enforced quality floor and runtime dependency invariants.
 - [docs/adr/README.md](docs/adr/README.md) — Active and superseded Architecture Decision Records.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — DCO sign-off, local verification, and PR standards.
+- [GOVERNANCE.md](GOVERNANCE.md) — Project model, ADR governance, and protected `CODEOWNERS` paths.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Contributor Covenant v2.1 standards.
+- [SUPPORT.md](SUPPORT.md) — Help channels, issue trackers, and triage expectations.
 - [SECURITY.md](SECURITY.md) — Vulnerability reporting policy.
 - [CHANGELOG.md](CHANGELOG.md) — Release history.
 - [LICENSE](LICENSE) — MIT License.

@@ -21,7 +21,7 @@ Last reviewed: 2026-12-09 by @owner
 ## Measured, not yet enforced (Ratchets)
 | Metric | Today | Direction |
 |---|---|---|
-| Test files | 9 | must not fall |
+| Test files | 10 | must not fall |
 
 ## Exceptions
 | ID | Rule | Path | Reason | Owner | Expires |

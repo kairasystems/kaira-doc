@@ -17,14 +17,15 @@ flowchart LR
 
 1. **Zero-Dependency `doc-guard` Engine (`src/`):**
    - **Commands (`src/commands/`):** `init` (language auto-detection + `.doc-guard.json`), `doctor` (runtime, adapters, sibling probes), `check` (`text|json|sarif`, `--base <ref>`, `--changed-only`, `--strict-freshness`, `--compliance`), and `adr` (`new|supersede|index`).
-   - **Checks (`src/checks/`):** UTF-8 BOM check, Tier × Mode matrix, YAML frontmatter & Diátaxis purity, diff-scoped freshness ratchet, relative link/anchor verification, MADR archiving ADR invariants, advisory file hygiene, `.github/CODEOWNERS` + `.github/areas.yaml` parity, GitHub Actions supply-chain hygiene, `bannedTerms` leak gate, and opt-in EU CRA / SOC 2 packs.
+   - **Checks (`src/checks/`):** UTF-8 BOM check, Tier × Mode matrix, YAML frontmatter & Diátaxis purity, diff-scoped freshness ratchet, relative link/anchor verification, MADR archiving ADR invariants, advisory file hygiene, `.github/CODEOWNERS` + `.github/areas.yaml` parity, GitHub Actions supply-chain hygiene, `bannedTerms` leak gate, deterministic license governance (`src/checks/license.mjs`), and opt-in EU CRA / SOC 2 packs.
    - **Adapters (`src/adapters/runner.mjs`):** Optional external adapter discovery (`markdownlint-cli2`, `vale`, `lychee`, `zizmor`, `actionlint`, `oasdiff`) plus native `doctest_cmd` execution from `references/lang-*.md`.
+   - **CI & Forge Parity (`.github/`, `.forgejo/`):** Hardened SHA-pinned workflows, structured YAML issue forms, and PR checklists mirrored across GitHub and Forgejo.
 2. **Progressive-Disclosure Skills & Multi-Client Export (`skills/`, `scripts/export-skills.mjs`):**
-   - 2 model-invoked skills (`diataxis-doc-writer`, `docs-drift-auditor`) and 4 user-invoked skills (`disable-model-invocation: true`: `repo-bootstrapper`, `adr-architect`, `release-changelog-curator`, `repo-security-hardener`), with zero always-on `rules/*.md`.
+   - 2 model-invoked skills (`diataxis-doc-writer`, `docs-drift-auditor`) and 5 user-invoked skills (`disable-model-invocation: true`: `repo-bootstrapper`, `adr-architect`, `release-changelog-curator`, `repo-security-hardener`, `license-advisor`), with zero always-on `rules/*.md`.
    - `scripts/export-skills.mjs` copies SSoT assets into self-contained, symlink-free client directories across Windows and POSIX hosts.
 3. **Sibling Seams (Zero Duplication):**
    - `kaira-kit` (`floor-guard.mjs`) owns code anti-cheating enforcement; `kaira-audit` owns AST/SAST/SCA and Git-history forensics; `archify` / `archify-pr` own interactive HTML/SVG/WebM diagramming.
 
 ## Decision Records
 
-All foundational architecture decisions are tracked in [docs/adr/README.md](docs/adr/README.md) (`ADR-0001` through `ADR-0005`).
+All foundational architecture decisions are tracked in [docs/adr/README.md](docs/adr/README.md) (`ADR-0001` through `ADR-0007`, with `ADR-0002` archived in `docs/adr/superseded/`).

@@ -1,6 +1,7 @@
 {
   "name": "kaira-doc",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "Deterministic documentation, lifecycle record, governance, and compliance verification suite with progressive-disclosure skills.",

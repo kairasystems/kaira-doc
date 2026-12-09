@@ -4,6 +4,19 @@ All notable changes to `kaira-doc` are documented in this file.
 
 The format is based on Keep a Changelog 1.1.0, and this project adheres to Semantic Versioning 2.0.0.
 
+## [Unreleased]
+
+### Added
+- Deterministic license governance check engine (`src/checks/license.mjs`, `ADR-0006`), SPDX 3.29 expression AST parser (`src/parsers/spdx.mjs`), manifest/REUSE parsers (`src/parsers/manifests.mjs`), curated license templates (`templates/licenses/`), and `license-advisor` skill (`ADR-0007`).
+- OSS Tier 2 project governance files (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SUPPORT.md`, `GOVERNANCE.md`) and `.doc-guard.json` dogfooding baseline (`mode: "oss"`, `tier: 2`, `rules.license.expected: "MIT"`).
+- Diátaxis documentation suite under `docs/` (`tutorials/getting-started.md`, `how-to/github-and-forgejo-setup.md`, `reference/cli-and-config.md`, `explanation/architecture-and-governance.md`).
+- GitHub (`.github/`) and Forgejo (`.forgejo/`) issue forms, pull request templates, `dependabot.yml`, SHA-pinned Forgejo CI workflow, and `.forgejo/` protection rules in `.github/CODEOWNERS`.
+- Repository dogfooding test suite (`test/dogfood.test.mjs`) verifying `doc-guard doctor`, `doc-guard check --strict-freshness`, SARIF output, and GitHub/Forgejo CI & template integrity.
+
+### Changed
+- Hardened workflow, `CODEOWNERS`, SPDX, symlink containment, option-injection, and ReDoS checks across `src/`.
+- Synchronized `README.md` and `ARCHITECTURE.md` with the 7-skill topology, `ADR-0001`–`ADR-0007`, and GitHub/Forgejo CI setup.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added
