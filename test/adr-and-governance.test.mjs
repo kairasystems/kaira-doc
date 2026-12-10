@@ -856,6 +856,52 @@ describe('checkLeaks doc-plane internal leak detection', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('flags hardcoded local user home paths in oss mode without leaking username or flagging placeholders/URLs', () => {
+    const dir = makeTempDir();
+    try {
+      const winLeak = ['C:', 'Users', 'jdoe', 'notes.md'].join('\\');
+      const macLeak = ['', 'Users', 'jdoe', 'repo', 'config.json'].join('/');
+      const linuxLeak = ['', 'home', 'jdoe', 'work', 'log.txt'].join('/');
+      const safeWinPlaceholder = ['C:', 'Users', '<user>', 'notes.md'].join('\\');
+      const safeRunner = ['', 'home', 'runner', 'work', 'repo'].join('/');
+      const safeAlice = ['', 'Users', 'alice', 'project'].join('/');
+
+      fs.writeFileSync(
+        path.join(dir, 'README.md'),
+        [
+          '# Guide',
+          `Windows path: ${winLeak}`,
+          `macOS path: ${macLeak}`,
+          `Linux path: ${linuxLeak}`,
+          `Placeholder: ${safeWinPlaceholder}`,
+          `CI runner: ${safeRunner}`,
+          `Example user: ${safeAlice}`,
+          'URL: https://api.github.com/users/jdoe',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const findings = checkLeaks({
+        cwd: dir,
+        config: { mode: 'oss', tier: 1, bannedTerms: [], rules: {} },
+        targetFiles: ['README.md'],
+      });
+
+      const localPathFindings = findings.filter((f) => f.ruleId === 'leaks/local-user-path');
+      assert.deepEqual(
+        localPathFindings.map((f) => f.line),
+        [2, 3, 4],
+      );
+      for (const finding of localPathFindings) {
+        assert.equal(finding.severity, 'error');
+        assert.equal(finding.message.includes('jdoe'), false);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('doc-guard check Slice 3 end-to-end integration', () => {
@@ -947,6 +993,13 @@ describe('doc-guard check Slice 3 end-to-end integration', () => {
         'utf8',
       );
 
+      fs.mkdirSync(path.join(dir, '.agent-memory'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, '.agent-memory', 'project_map.md'),
+        `# Local Memory\nPath: ${['C:', 'Users', 'jdoe', 'notes.md'].join('\\')}\n`,
+        'utf8',
+      );
+
       const ioClean = createIo();
       const cleanCode = await runCli(['check', '--format', 'json'], {
         cwd: dir,
@@ -956,7 +1009,11 @@ describe('doc-guard check Slice 3 end-to-end integration', () => {
       });
       assert.equal(cleanCode, EXIT_CLEAN);
 
-      fs.writeFileSync(path.join(dir, 'README.md'), '# App\n\nTOP_SECRET_CODENAME in OPS-99\n', 'utf8');
+      fs.writeFileSync(
+        path.join(dir, 'README.md'),
+        `# App\n\nTOP_SECRET_CODENAME in OPS-99\nLocal: ${['C:', 'Users', 'jdoe', 'notes.md'].join('\\')}\n`,
+        'utf8',
+      );
       fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Agents\n\nBad\u202Ebidi\n', 'utf8');
       fs.writeFileSync(
         path.join(dir, '.github', 'workflows', 'ci.yml'),
@@ -983,6 +1040,7 @@ describe('doc-guard check Slice 3 end-to-end integration', () => {
       assert.ok(ruleIds.has('workflows/missing-permissions'));
       assert.ok(ruleIds.has('workflows/unpinned-action'));
       assert.ok(ruleIds.has('leaks/banned-term'));
+      assert.ok(ruleIds.has('leaks/local-user-path'));
       assert.ok(ruleIds.has('leaks/internal-ticket'));
 
       const ioFailSarif = createIo();

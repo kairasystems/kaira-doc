@@ -32,7 +32,7 @@ import { checkWorkflows } from '../checks/workflows.mjs';
 import { checkLeaks } from '../checks/leaks.mjs';
 import { checkCompliance } from '../checks/compliance.mjs';
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', '.kaira-audit', 'coverage']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', '.kaira-audit', '.agent-memory', 'coverage']);
 
 function walkFiles(cwd, isIgnored) {
   const results = [];

@@ -81,7 +81,7 @@ Line-oriented gitignore-style exclusions (relative paths, `#` comments, director
 | `advisory/*` | [src/checks/advisory.mjs](../../src/checks/advisory.mjs) | `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`/`SKILL.md` line/token budgets, volatile state, and bidi-Unicode checks. |
 | `codeowners/*` | [src/checks/codeowners.mjs](../../src/checks/codeowners.mjs) | `.github/CODEOWNERS` syntax, required last-match locks, and `.github/areas.yaml` parity. |
 | `workflows/*` | [src/checks/workflows.mjs](../../src/checks/workflows.mjs) | Full 40-char SHA action pins, least-privilege permissions, `pull_request_target` and expression injection safety. |
-| `leaks/*` | [src/checks/leaks.mjs](../../src/checks/leaks.mjs) | `bannedTerms` and internal hostname/ticket leaks on public planes. |
+| `leaks/*` | [src/checks/leaks.mjs](../../src/checks/leaks.mjs) | `bannedTerms`, local user home paths, and internal hostname/ticket leaks on public planes. |
 | `license/*` | [src/checks/license.mjs](../../src/checks/license.mjs) | Root `LICENSE` fingerprinting, SPDX AST validation, manifest parity, `REUSE.toml`, and open-core boundaries. |
 | `compliance/*` | [src/checks/compliance.mjs](../../src/checks/compliance.mjs) | Opt-in EU CRA (SBOM, Annex VII, 24h/72h/14d reporting) and SOC 2 Type II control checks. |
 | `adapter/*` | [src/adapters/runner.mjs](../../src/adapters/runner.mjs) | Optional external linters (`markdownlint-cli2`, `vale`, `lychee`, `zizmor`, `actionlint`, `oasdiff`) and language doctests. |

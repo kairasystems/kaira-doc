@@ -21,6 +21,48 @@ const INTERNAL_EXCLUDED_DIRS = [
 ];
 const INTERNAL_HOSTNAME_RX =
   /\b(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:internal|corp|local|lan)|intranet\.[a-z0-9.-]+)\b/i;
+const PLACEHOLDER_USERS = new Set([
+  'user',
+  'username',
+  'your-user',
+  'your-username',
+  'yourname',
+  'your_name',
+  'name',
+  'you',
+  'alice',
+  'bob',
+  'example',
+  'runner',
+  'ubuntu',
+  'root',
+  'public',
+  'default',
+  'default user',
+  'all users',
+  'git',
+  'node',
+  'vscode',
+  'codespace',
+  'containeruser',
+  'administrator',
+  'admin',
+  'dev',
+  'developer',
+  'test',
+]);
+const WIN_USER_PATH_RX = /[A-Za-z]:(?:\\\\|\\|\/)[Uu]sers(?:\\\\|\\|\/)([A-Za-z0-9._-]+)(?:\\\\|\\|\/)/g;
+const POSIX_USER_PATH_RX = /(?:^|[\s"'`([=]|file:\/\/)\/(?:Users|home)\/([A-Za-z0-9._-]+)\//g;
+
+function hasHardcodedUserPath(text) {
+  for (const m of text.matchAll(WIN_USER_PATH_RX)) {
+    if (!PLACEHOLDER_USERS.has(m[1].toLowerCase())) return true;
+  }
+  for (const m of text.matchAll(POSIX_USER_PATH_RX)) {
+    if (!PLACEHOLDER_USERS.has(m[1].toLowerCase())) return true;
+  }
+  return false;
+}
 
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -82,8 +124,6 @@ export function checkLeaks({ cwd, config, targetFiles }) {
     const raw = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
     const isPublic = checkPublicPlanes && isPublicPlaneDoc(posix, raw);
 
-    if (bannedTerms.length === 0 && !isPublic) continue;
-
     const lines = raw.split('\n');
     for (let i = 0; i < lines.length; i++) {
       const lineNumber = i + 1;
@@ -103,6 +143,19 @@ export function checkLeaks({ cwd, config, targetFiles }) {
             }),
           );
         }
+      }
+
+      if (hasHardcodedUserPath(line)) {
+        findings.push(
+          createFinding({
+            ruleId: 'leaks/local-user-path',
+            severity: 'error',
+            message: 'Hardcoded local user home path detected (use repo-relative paths, $HOME, ~, or <user> placeholders).',
+            file: posix,
+            line: lineNumber,
+            remediation: `Replace the local user home path in ${posix} with a relative path or generic <user> placeholder.`,
+          }),
+        );
       }
 
       if (!isPublic) continue;
