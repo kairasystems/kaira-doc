@@ -1,7 +1,7 @@
 {
   "name": "kaira-doc",
   "displayName": "Kaira Doc",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Deterministic documentation, archiving ADR, repository governance, and opt-in compliance suite pairing zero-dependency doc-guard verification with progressive-disclosure skills.",
   "author": {
     "name": "Mika Odell"
