@@ -105,6 +105,43 @@ function validateBrandRules(brandRules) {
   }
 }
 
+function validateDriftAndHygieneRules(rules) {
+  if (rules.stalePatterns !== undefined) {
+    assertStringArray(rules.stalePatterns, 'rules.stalePatterns');
+    for (const pat of rules.stalePatterns) {
+      if (!pat.trim()) {
+        throw new ConfigError('Config field "rules.stalePatterns" entries must be non-empty strings.');
+      }
+    }
+  }
+  if (rules.hygiene !== undefined && typeof rules.hygiene !== 'boolean') {
+    throw new ConfigError('Config field "rules.hygiene" must be a boolean.');
+  }
+  if (rules.adrRequiredKeys !== undefined) {
+    if (!isPlainObject(rules.adrRequiredKeys)) {
+      throw new ConfigError('Config field "rules.adrRequiredKeys" must be a plain object.');
+    }
+    for (const [adrNum, spec] of Object.entries(rules.adrRequiredKeys)) {
+      if (!/^\d{4}$/.test(adrNum)) {
+        throw new ConfigError(
+          `Config field "rules.adrRequiredKeys" key "${adrNum}" must be a 4-digit ADR number.`,
+        );
+      }
+      if (!isPlainObject(spec) || typeof spec.file !== 'string' || !spec.file.trim()) {
+        throw new ConfigError(
+          `Config field "rules.adrRequiredKeys.${adrNum}.file" must be a non-empty string.`,
+        );
+      }
+      assertStringArray(spec.keys, `rules.adrRequiredKeys.${adrNum}.keys`);
+      if (spec.keys.length === 0 || spec.keys.some((k) => !k.trim())) {
+        throw new ConfigError(
+          `Config field "rules.adrRequiredKeys.${adrNum}.keys" must contain non-empty key strings.`,
+        );
+      }
+    }
+  }
+}
+
 /** Validate and merge raw configuration with DEFAULT_CONFIG. */
 export function validateConfig(raw) {
   if (!isPlainObject(raw)) {
@@ -156,6 +193,7 @@ export function validateConfig(raw) {
 
   validateLicenseRules(merged.rules.license);
   validateBrandRules(merged.rules.brand);
+  validateDriftAndHygieneRules(merged.rules);
 
   return {
     mode: merged.mode,

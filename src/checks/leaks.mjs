@@ -106,6 +106,9 @@ export function checkLeaks({ cwd, config, targetFiles }) {
   const bannedTerms = (config?.bannedTerms ?? [])
     .filter((t) => typeof t === 'string' && t.length > 0)
     .map((t) => ({ raw: t, lower: t.toLowerCase() }));
+  const stalePatterns = (config?.rules?.stalePatterns ?? [])
+    .filter((t) => typeof t === 'string' && t.trim().length > 0)
+    .map((t) => ({ raw: t, lower: t.toLowerCase() }));
 
   const checkPublicPlanes = config?.mode === 'commercial' || config?.mode === 'open-core';
   const ticketRegexes = checkPublicPlanes
@@ -140,6 +143,21 @@ export function checkLeaks({ cwd, config, targetFiles }) {
               file: posix,
               line: lineNumber,
               remediation: `Remove or redact "${term.raw}" from ${posix}.`,
+            }),
+          );
+        }
+      }
+
+      for (const pat of stalePatterns) {
+        if (lowerLine.includes(pat.lower)) {
+          findings.push(
+            createFinding({
+              ruleId: 'leaks/stale-pattern',
+              severity: 'warning',
+              message: `Stale pattern "${pat.raw}" detected.`,
+              file: posix,
+              line: lineNumber,
+              remediation: `Update or remove stale reference "${pat.raw}" in ${posix}.`,
             }),
           );
         }

@@ -31,6 +31,7 @@ import { checkCodeowners } from '../checks/codeowners.mjs';
 import { checkWorkflows } from '../checks/workflows.mjs';
 import { checkLeaks } from '../checks/leaks.mjs';
 import { checkBrandContract } from '../checks/brand.mjs';
+import { checkRepoHygiene } from '../checks/hygiene.mjs';
 import { checkCompliance } from '../checks/compliance.mjs';
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.kaira-audit', '.agent-memory', 'coverage']);
@@ -162,7 +163,7 @@ export async function runCheckCommand(
       checkLeaks,
       checkBrandContract,
     ],
-    repoChecks = [checkMatrix, checkLicense, checkDiataxisFolders, checkAdr, checkCodeowners, checkCompliance],
+    repoChecks = [checkMatrix, checkLicense, checkDiataxisFolders, checkAdr, checkCodeowners, checkCompliance, checkRepoHygiene],
   },
 ) {
   const format = options.format ?? 'text';

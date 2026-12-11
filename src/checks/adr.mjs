@@ -211,7 +211,7 @@ function checkAdrIndexSync({ adrRoot, active, superseded, isIgnored, findings })
 }
 
 /** Verify Archiving ADR invariants: index sync, header validity, archive placement, bidirectional links, and immutability. */
-export function checkAdr({ cwd, options = {}, isIgnored = () => false }) {
+export function checkAdr({ cwd, config, options = {}, isIgnored = () => false }) {
   if (isIgnored('docs/adr/') || isIgnored('docs/adr')) {
     return [];
   }
@@ -313,5 +313,70 @@ export function checkAdr({ cwd, options = {}, isIgnored = () => false }) {
     checkImmutability({ cwd, baseRef: options.base, allRecords, findings });
   }
 
+  checkAdrSsotDrift({ cwd, config, active, findings });
+
   return findings;
+}
+
+function hasDottedKey(obj, keyPath) {
+  if (!obj || typeof obj !== 'object') return false;
+  if (Object.hasOwn(obj, keyPath)) return true;
+  const parts = keyPath.split('.');
+  let cur = obj;
+  for (const part of parts) {
+    if (!cur || typeof cur !== 'object' || !Object.hasOwn(cur, part)) {
+      return false;
+    }
+    cur = cur[part];
+  }
+  return true;
+}
+
+function checkAdrSsotDrift({ cwd, config, active, findings }) {
+  const requiredMap = config?.rules?.adrRequiredKeys;
+  if (!requiredMap || typeof requiredMap !== 'object') return;
+
+  for (const rec of active) {
+    if (!rec.parsed.valid || rec.parsed.statusKind !== 'Accepted') continue;
+    const spec = requiredMap[rec.number];
+    if (!spec || typeof spec !== 'object') continue;
+
+    const absTarget = resolveContainedPath(cwd, spec.file);
+    let parsedJson = null;
+    if (absTarget && fs.existsSync(absTarget) && fs.statSync(absTarget).isFile()) {
+      try {
+        parsedJson = JSON.parse(fs.readFileSync(absTarget, 'utf8').replace(/^\uFEFF/, ''));
+      } catch {
+        parsedJson = null;
+      }
+    }
+
+    if (!parsedJson || typeof parsedJson !== 'object') {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/ssot-key-missing',
+          severity: 'warning',
+          message: `Accepted ADR-${rec.number} requires SSoT file "${spec.file}", which is missing or invalid JSON.`,
+          file: rec.relPath,
+          line: 1,
+          remediation: `Create or repair "${spec.file}" with required keys: ${spec.keys.join(', ')}.`,
+        }),
+      );
+      continue;
+    }
+
+    const missing = spec.keys.filter((k) => !hasDottedKey(parsedJson, k));
+    if (missing.length > 0) {
+      findings.push(
+        createFinding({
+          ruleId: 'adr/ssot-key-missing',
+          severity: 'warning',
+          message: `Accepted ADR-${rec.number} SSoT file "${spec.file}" is missing required key(s): ${missing.join(', ')}.`,
+          file: spec.file,
+          line: 1,
+          remediation: `Populate missing key(s) (${missing.join(', ')}) in "${spec.file}".`,
+        }),
+      );
+    }
+  }
 }
