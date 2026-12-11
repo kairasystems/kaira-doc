@@ -1,14 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
-import { resolveContainedPath } from '../utils.mjs';
+import { escapeRegExp, resolveContainedPath } from '../utils.mjs';
 
 const DEFAULT_INCLUDE_EXTENSIONS = ['.svg', '.md', '.html', '.css'];
-const SVG_RX_ATTR = /\brx\s*=\s*(['"])\s*([0-9]+(?:\.[0-9]+)?)\s*(?:px)?\s*\1/gi;
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const SVG_RX_ATTR = /\brx\s*=\s*(['"])[ \t]*([0-9]+(?:\.[0-9]+)?)(?:[ \t]*px)?[ \t]*\1/gi;
 
 function buildHexMatchers(forbiddenHex) {
   if (!Array.isArray(forbiddenHex)) return [];

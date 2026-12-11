@@ -194,10 +194,49 @@ const AREAS_CANDIDATES = [
   '.github/codeowners/areas.yaml',
 ];
 
+function resolveContained(rootDir, relPath) {
+  const absRoot = path.resolve(rootDir);
+  const absTarget = path.resolve(absRoot, relPath);
+  const rel = path.relative(absRoot, absTarget);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    return null;
+  }
+  let realRoot;
+  try {
+    if (fs.lstatSync(absRoot).isSymbolicLink()) return null;
+    realRoot = fs.realpathSync(absRoot);
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'ENAMETOOLONG')) {
+      return null;
+    }
+    throw err;
+  }
+  const segments = rel.split(path.sep).filter(Boolean);
+  let cur = absRoot;
+  for (const seg of segments) {
+    cur = path.join(cur, seg);
+    let st;
+    try {
+      st = fs.lstatSync(cur);
+    } catch (err) {
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'ENAMETOOLONG')) {
+        break;
+      }
+      throw err;
+    }
+    if (st.isSymbolicLink()) return null;
+    const realCur = fs.realpathSync(cur);
+    if (realCur !== realRoot && !realCur.startsWith(`${realRoot}${path.sep}`)) {
+      return null;
+    }
+  }
+  return absTarget;
+}
+
 function findAreasSource(cwd) {
   for (const rel of AREAS_CANDIDATES) {
-    const abs = path.join(cwd, rel);
-    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+    const abs = resolveContained(cwd, rel);
+    if (abs && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       return { rel, abs };
     }
   }
@@ -208,7 +247,12 @@ function main() {
   const checkOnly = process.argv.includes('--check');
   const cwd = process.cwd();
   const source = findAreasSource(cwd);
-  const codeownersPath = path.join(cwd, '.github', 'CODEOWNERS');
+  const codeownersPath = resolveContained(cwd, '.github/CODEOWNERS');
+
+  if (!codeownersPath) {
+    console.error('compile-codeowners: refusing symlinked or escaped .github/CODEOWNERS path');
+    process.exit(2);
+  }
 
   if (!source) {
     console.error(

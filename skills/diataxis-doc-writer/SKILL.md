@@ -35,7 +35,7 @@ Author and refactor product learning and usage documentation (`docs/`) with stri
    - [Reference](../../templates/diataxis/reference.md) (`diataxis: reference`) — neutral, complete facts
    - [Explanation](../../templates/diataxis/explanation.md) (`diataxis: explanation`) — context, mental model, trade-offs
 3. **Apply tier-gated frontmatter:** Declare exclusive `diataxis:` (never both `diataxis` and `record_type`). At Tier 2+, include `owner`, `last_reviewed` (`YYYY-MM-DD`), and `audience` (`public | internal | customer`).
-4. **Verify deterministically:** Run native doc-tests from the active language profile and run `doc-guard check` (`--base <ref>` on branches) to confirm frontmatter, relative links, anchors, and freshness pass.
+4. **Verify deterministically:** Pass `--no-doctests` when auditing untrusted repositories/PRs outside an OS-enforced sandbox (ask before executing native doctests); on trusted checkouts run native doc-tests from the active language profile and `doc-guard check` (`--base <ref>` on branches) to confirm frontmatter, relative links, anchors, and freshness pass.
 
 ## Sibling Ecosystem Handoffs
 

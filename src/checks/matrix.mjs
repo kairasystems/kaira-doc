@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding } from '../findings.mjs';
+import { resolveContainedPath } from '../utils.mjs';
 
 export const LICENSE_VARIANTS = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'COPYING'];
 
@@ -73,8 +74,8 @@ export function getRequiredArtifacts(mode = 'oss', tier = 1) {
 
 function artifactExists(cwd, spec) {
   for (const relPath of spec.paths) {
-    const absPath = path.join(cwd, relPath);
-    if (!fs.existsSync(absPath)) continue;
+    const absPath = resolveContainedPath(cwd, relPath);
+    if (!absPath || !fs.existsSync(absPath)) continue;
     const stat = fs.statSync(absPath);
     if (spec.kind === 'dir' && stat.isDirectory()) return true;
     if (spec.kind === 'file' && stat.isFile()) return true;

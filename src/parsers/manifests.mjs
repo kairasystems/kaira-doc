@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { readTextFileIfPresent } from '../utils.mjs';
+import { readContainedTextFile, resolveContainedPath } from '../utils.mjs';
 import { loadLicenseCatalog, parseSpdxExpression } from './spdx.mjs';
 
 const HUMAN_NAME_ALIASES = new Map([
@@ -151,7 +151,7 @@ function parseTomlSections(content) {
 }
 
 function parseJsonLicense(cwd, filename, ecosystem) {
-  const raw = readTextFileIfPresent(path.join(cwd, filename));
+  const raw = readContainedTextFile(cwd, filename);
   if (raw === null) return null;
   try {
     const data = JSON.parse(raw);
@@ -170,7 +170,7 @@ function parseJsonLicense(cwd, filename, ecosystem) {
 }
 
 function parseCargoManifest(cwd) {
-  const raw = readTextFileIfPresent(path.join(cwd, 'Cargo.toml'));
+  const raw = readContainedTextFile(cwd, 'Cargo.toml');
   if (raw === null) return null;
   const sections = parseTomlSections(raw);
   const pkg = sections.get('package');
@@ -194,7 +194,7 @@ function parseInlineTableField(inlineText, fieldName) {
 }
 
 function parsePyprojectManifest(cwd) {
-  const raw = readTextFileIfPresent(path.join(cwd, 'pyproject.toml'));
+  const raw = readContainedTextFile(cwd, 'pyproject.toml');
   if (raw === null) return null;
   const sections = parseTomlSections(raw);
   const project = sections.get('project');
@@ -252,20 +252,62 @@ function parsePyprojectManifest(cwd) {
 }
 
 function stripXmlComments(xml) {
-  return xml.replace(/<!--[\s\S]*?-->/g, '');
+  let out = '';
+  let pos = 0;
+  while (pos < xml.length) {
+    const start = xml.indexOf('<!--', pos);
+    if (start === -1) {
+      out += xml.slice(pos);
+      break;
+    }
+    const end = xml.indexOf('-->', start + 4);
+    if (end === -1) {
+      out += xml.slice(pos);
+      break;
+    }
+    out += xml.slice(pos, start);
+    pos = end + 3;
+  }
+  return out;
+}
+
+function findAllXmlTagBodies(xml, tagName) {
+  const lower = xml.toLowerCase();
+  const openTag = `<${tagName.toLowerCase()}>`;
+  const closeTag = `</${tagName.toLowerCase()}>`;
+  const results = [];
+  let pos = 0;
+  while (pos < lower.length) {
+    const start = lower.indexOf(openTag, pos);
+    if (start === -1) break;
+    const bodyStart = start + openTag.length;
+    const end = lower.indexOf(closeTag, bodyStart);
+    if (end === -1) break;
+    results.push(xml.slice(bodyStart, end));
+    pos = end + closeTag.length;
+  }
+  return results;
 }
 
 function extractXmlTag(xml, tagName) {
-  const m = xml.match(new RegExp(`<${tagName}>\\s*([^<]+?)\\s*</${tagName}>`, 'i'));
-  return m ? m[1].trim() : null;
+  const bodies = findAllXmlTagBodies(xml, tagName);
+  for (const body of bodies) {
+    if (!body.includes('<') && body.trim()) {
+      return body.trim();
+    }
+  }
+  return null;
 }
 
 function parseCsharpManifests(cwd) {
-  const entries = fs.readdirSync(cwd, { withFileTypes: true });
+  const safeCwd = resolveContainedPath(cwd, '.');
+  if (!safeCwd) return [];
+  const entries = fs.readdirSync(safeCwd, { withFileTypes: true });
   const candidates = entries
     .filter(
       (e) =>
         e.isFile() &&
+        !e.isSymbolicLink() &&
         (e.name.toLowerCase().endsWith('.csproj') || e.name === 'Directory.Build.props'),
     )
     .map((e) => e.name)
@@ -273,7 +315,7 @@ function parseCsharpManifests(cwd) {
 
   const results = [];
   for (const filename of candidates) {
-    const raw = readTextFileIfPresent(path.join(cwd, filename));
+    const raw = readContainedTextFile(cwd, filename);
     if (raw === null) continue;
     const cleaned = stripXmlComments(raw);
     const expression = extractXmlTag(cleaned, 'PackageLicenseExpression');
@@ -290,17 +332,17 @@ function parseCsharpManifests(cwd) {
 }
 
 function parsePomManifest(cwd) {
-  const raw = readTextFileIfPresent(path.join(cwd, 'pom.xml'));
+  const raw = readContainedTextFile(cwd, 'pom.xml');
   if (raw === null) return null;
   const cleaned = stripXmlComments(raw);
-  const licensesBlock = cleaned.match(/<licenses>([\s\S]*?)<\/licenses>/i);
-  if (!licensesBlock) return null;
+  const licensesBlocks = findAllXmlTagBodies(cleaned, 'licenses');
+  if (licensesBlocks.length === 0) return null;
 
   const names = [];
-  for (const licenseMatch of licensesBlock[1].matchAll(/<license>([\s\S]*?)<\/license>/gi)) {
-    const nameMatch = licenseMatch[1].match(/<name>\s*([^<]+?)\s*<\/name>/i);
-    if (nameMatch) {
-      const normalized = normalizeHumanLicenseName(nameMatch[1]);
+  for (const licenseBody of findAllXmlTagBodies(licensesBlocks[0], 'license')) {
+    const rawName = extractXmlTag(licenseBody, 'name');
+    if (rawName) {
+      const normalized = normalizeHumanLicenseName(rawName);
       if (normalized) names.push(normalized);
     }
   }
@@ -349,7 +391,7 @@ function extractTomlQuotedStrings(text) {
  * Parse root REUSE.toml metadata (version and [[annotations]]) read-only without crawling source files.
  */
 export function parseReuseToml(cwd) {
-  const raw = readTextFileIfPresent(path.join(cwd, 'REUSE.toml'));
+  const raw = readContainedTextFile(cwd, 'REUSE.toml');
   if (raw === null) {
     return { exists: false, version: null, annotations: [] };
   }

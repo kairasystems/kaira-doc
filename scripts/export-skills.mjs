@@ -129,13 +129,13 @@ function resolveSharedAsset(sourceRoot, rootKind, relSubpath, fileMap, pendingMa
     throw new ExportCliError(`Refusing path outside ${rootKind}/: ${relSubpath}`, 2);
   }
   assertContainedSource(sourceRoot, allowedBase, `${rootKind}/`);
-  assertContainedSource(sourceRoot, absTarget, `${rootKind}/${cleanRel}`);
+  assertContainedSource(allowedBase, absTarget, `${rootKind}/${cleanRel}`);
 
   const stat = fs.statSync(absTarget);
   const destRel = `${rootKind}/${cleanRel}`;
   if (stat.isDirectory()) {
     const before = [...fileMap.keys()];
-    collectDirectoryFiles(absTarget, destRel, fileMap, sourceRoot);
+    collectDirectoryFiles(absTarget, destRel, fileMap, allowedBase);
     for (const key of fileMap.keys()) {
       if (!before.includes(key) && key.endsWith('.md')) {
         pendingMarkdown.push(key);

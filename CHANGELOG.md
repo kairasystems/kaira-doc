@@ -6,6 +6,11 @@ The format is based on Keep a Changelog 1.1.0, and this project adheres to Seman
 
 ## [Unreleased]
 
+### Added
+- Optional `rules.stalePatterns` check (`leaks/stale-pattern`, warning) in `src/checks/leaks.mjs` for outdated product names and hardcoded volatile versions.
+- Optional `rules.adrRequiredKeys` check (`adr/ssot-key-missing`, warning) in `src/checks/adr.mjs` detecting Accepted ADRs whose required keys are missing from SSoT JSON files.
+- Untracked repository hygiene check (`src/checks/hygiene.mjs`, `hygiene/unignored-artifact`, warning) flagging unignored root `.zip` archives, `.sqlite`/`.db` files, and local `.gemini/`/`stitch-pack/`/`.impeccable/` folders.
+
 ## [0.2.1] - 2026-12-11
 
 ### Added

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { OperationalError, toPosixPath } from './findings.mjs';
-import { matchGlobLinear } from './utils.mjs';
+import { matchGlobLinear, resolveContainedPath } from './utils.mjs';
 
 export const VALID_MODES = ['oss', 'commercial', 'open-core'];
 export const VALID_TIERS = [1, 2, 3];
@@ -105,6 +105,43 @@ function validateBrandRules(brandRules) {
   }
 }
 
+function validateDriftAndHygieneRules(rules) {
+  if (rules.stalePatterns !== undefined) {
+    assertStringArray(rules.stalePatterns, 'rules.stalePatterns');
+    for (const pat of rules.stalePatterns) {
+      if (!pat.trim()) {
+        throw new ConfigError('Config field "rules.stalePatterns" entries must be non-empty strings.');
+      }
+    }
+  }
+  if (rules.hygiene !== undefined && typeof rules.hygiene !== 'boolean') {
+    throw new ConfigError('Config field "rules.hygiene" must be a boolean.');
+  }
+  if (rules.adrRequiredKeys !== undefined) {
+    if (!isPlainObject(rules.adrRequiredKeys)) {
+      throw new ConfigError('Config field "rules.adrRequiredKeys" must be a plain object.');
+    }
+    for (const [adrNum, spec] of Object.entries(rules.adrRequiredKeys)) {
+      if (!/^\d{4}$/.test(adrNum)) {
+        throw new ConfigError(
+          `Config field "rules.adrRequiredKeys" key "${adrNum}" must be a 4-digit ADR number.`,
+        );
+      }
+      if (!isPlainObject(spec) || typeof spec.file !== 'string' || !spec.file.trim()) {
+        throw new ConfigError(
+          `Config field "rules.adrRequiredKeys.${adrNum}.file" must be a non-empty string.`,
+        );
+      }
+      assertStringArray(spec.keys, `rules.adrRequiredKeys.${adrNum}.keys`);
+      if (spec.keys.length === 0 || spec.keys.some((k) => !k.trim())) {
+        throw new ConfigError(
+          `Config field "rules.adrRequiredKeys.${adrNum}.keys" must contain non-empty key strings.`,
+        );
+      }
+    }
+  }
+}
+
 /** Validate and merge raw configuration with DEFAULT_CONFIG. */
 export function validateConfig(raw) {
   if (!isPlainObject(raw)) {
@@ -156,6 +193,7 @@ export function validateConfig(raw) {
 
   validateLicenseRules(merged.rules.license);
   validateBrandRules(merged.rules.brand);
+  validateDriftAndHygieneRules(merged.rules);
 
   return {
     mode: merged.mode,
@@ -170,13 +208,27 @@ export function validateConfig(raw) {
 
 /** Load and validate .doc-guard.json from cwd, falling back to DEFAULT_CONFIG if absent. */
 export function loadConfig(cwd) {
-  const configPath = path.join(cwd, CONFIG_FILENAME);
-  if (!fs.existsSync(configPath)) {
-    return {
-      exists: false,
-      path: configPath,
-      config: validateConfig({}),
-    };
+  const configPath = resolveContainedPath(cwd, CONFIG_FILENAME);
+  if (!configPath) {
+    throw new ConfigError(
+      `Refusing to read ${CONFIG_FILENAME} through symbolic link or outside repository root.`,
+    );
+  }
+  let stat;
+  try {
+    stat = fs.lstatSync(configPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return {
+        exists: false,
+        path: configPath,
+        config: validateConfig({}),
+      };
+    }
+    throw err;
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new ConfigError(`Refusing non-regular or symlinked ${CONFIG_FILENAME}.`);
   }
 
   const rawText = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
@@ -215,8 +267,20 @@ function createIgnoreMatcher(pattern) {
 
 /** Load .docguardignore patterns and return a relative-path predicate. */
 export function loadIgnoreMatchers(cwd) {
-  const ignorePath = path.join(cwd, IGNORE_FILENAME);
-  if (!fs.existsSync(ignorePath)) {
+  const ignorePath = resolveContainedPath(cwd, IGNORE_FILENAME);
+  if (!ignorePath) {
+    return () => false;
+  }
+  let st;
+  try {
+    st = fs.lstatSync(ignorePath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return () => false;
+    }
+    throw err;
+  }
+  if (st.isSymbolicLink() || !st.isFile()) {
     return () => false;
   }
 

@@ -12,6 +12,8 @@ metadata:
 
 # License Advisor
 
+> **User-Invoked Only (`disable-model-invocation: true`):** Run this skill only on an explicit user request; if activated autonomously in a client that does not enforce `disable-model-invocation`, stop and ask for explicit user confirmation before selecting licenses or editing files.
+
 > **Engineering-Only / Non-Legal-Counsel Disclaimer:** This workflow provides deterministic engineering governance and licensing frameworks only and does **not** constitute formal legal counsel. Every license selection, exception, or relicensing change requires explicit human confirmation (and IP counsel review where material).
 
 Guide purpose-matched license selection across code, documentation, datasets, fonts, hardware, and AI model weights using canonical SPDX 3.29 metadata and curated templates.

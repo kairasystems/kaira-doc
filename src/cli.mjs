@@ -32,6 +32,7 @@ const BOOLEAN_FLAGS = new Set([
   'force',
   'changed-only',
   'strict-freshness',
+  'no-doctests',
   'help',
   'version',
 ]);
@@ -67,6 +68,7 @@ export function getHelpText() {
     '  --format <text|json|sarif>   Output format (default: text)',
     '  --base <ref>                 Diff base ref for changed-file scoping',
     '  --changed-only               Skip repo-wide checks when --base is set',
+    '  --no-doctests                Skip native language doctest command execution',
     '  --strict-freshness           Fail on any stale document across the repository',
     '  --require <tool,...>         Fail closed if an optional adapter is missing',
     '  --compliance <pack,...>      Override enabled compliance packs (cra,soc2)',

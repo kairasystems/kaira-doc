@@ -8,6 +8,7 @@
 /templates/ @mikaodell
 
 # Governance locks (last-match wins)
+/.docguardignore @mikaodell
 /.forgejo/ @mikaodell
 /.forgejo/workflows/ @mikaodell
 /.github/ @mikaodell

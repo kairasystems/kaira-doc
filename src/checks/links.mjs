@@ -2,21 +2,73 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseFrontmatter } from '../parsers/frontmatter.mjs';
-import { resolveContainedPath } from '../utils.mjs';
+import { assertContainedRealpath, extractAtxHeading, resolveContainedPath } from '../utils.mjs';
 
 const EXTERNAL_SCHEME_RE = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/;
 
+function stripMarkdownLinksLinear(text) {
+  let out = '';
+  let i = 0;
+  let cachedCloseBracket = -1;
+  let noMoreClosers = false;
+  while (i < text.length) {
+    if (!noMoreClosers && text[i] === '[') {
+      if (cachedCloseBracket <= i) {
+        cachedCloseBracket = text.indexOf(']', i + 1);
+      }
+      if (cachedCloseBracket === -1) {
+        noMoreClosers = true;
+      } else if (text[cachedCloseBracket + 1] === '(') {
+        const closeParen = text.indexOf(')', cachedCloseBracket + 2);
+        if (closeParen === -1) {
+          noMoreClosers = true;
+        } else {
+          out += text.slice(i + 1, cachedCloseBracket);
+          i = closeParen + 1;
+          continue;
+        }
+      }
+    }
+    out += text[i++];
+  }
+  return out;
+}
+
+function stripInlineCodeLinear(text) {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '`') {
+      const close = text.indexOf('`', i + 1);
+      if (close !== -1) {
+        out += text.slice(i + 1, close);
+        i = close + 1;
+        continue;
+      }
+    }
+    out += text[i++];
+  }
+  return out;
+}
+
+function trimEdgeDashes(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text[start] === '-') start++;
+  while (end > start && text[end - 1] === '-') end--;
+  return text.slice(start, end);
+}
+
 /** Convert a Markdown heading into a GitHub-compatible anchor slug. */
 export function slugifyHeading(rawText) {
-  return String(rawText)
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/`([^`]*)`/g, '$1')
+  const noLinks = stripMarkdownLinksLinear(String(rawText));
+  const noCode = stripInlineCodeLinear(noLinks)
     .replace(/[*_~]/g, '')
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s_-]/gu, '')
-    .replace(/ /g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/ /g, '-');
+  return trimEdgeDashes(noCode);
 }
 
 function stripInlineCodeSpans(line) {
@@ -101,9 +153,9 @@ export function extractHeadings(markdownText) {
   const anchors = new Set();
 
   for (const { text } of iterateNonCodeLines(markdownText)) {
-    const match = text.match(/^#{1,6}\s+(.+?)\s*#*\s*$/);
-    if (!match) continue;
-    const base = slugifyHeading(match[1]);
+    const heading = extractAtxHeading(text);
+    if (!heading) continue;
+    const base = slugifyHeading(heading);
     if (!base) continue;
 
     const seen = counts.get(base) ?? 0;
@@ -115,27 +167,97 @@ export function extractHeadings(markdownText) {
   return anchors;
 }
 
+function stripTrailingQuotedTitle(target) {
+  let end = target.length;
+  while (end > 0 && /\s/.test(target[end - 1])) end--;
+  if (end < 2) return target;
+  const quote = target[end - 1];
+  if (quote !== '"' && quote !== "'") return target;
+  const openIdx = target.lastIndexOf(quote, end - 2);
+  if (openIdx <= 0) return target;
+  let wsIdx = openIdx;
+  if (!/\s/.test(target[wsIdx - 1])) return target;
+  while (wsIdx > 0 && /\s/.test(target[wsIdx - 1])) wsIdx--;
+  return target.slice(0, wsIdx);
+}
+
 function cleanLinkTarget(rawTarget) {
   let target = rawTarget.trim();
   if (target.startsWith('<') && target.includes('>')) {
     target = target.slice(1, target.indexOf('>')).trim();
   } else {
-    target = target.replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, '').trim();
+    target = stripTrailingQuotedTitle(target).trim();
   }
   return target;
+}
+
+function scanInlineLinks(line) {
+  const results = [];
+  let i = 0;
+  let nextLinkSep = line.indexOf('](');
+  if (nextLinkSep === -1) return results;
+  while (i < line.length) {
+    if (i >= nextLinkSep) {
+      nextLinkSep = line.indexOf('](', i + 1);
+      if (nextLinkSep === -1) break;
+    }
+    let linkStart = i;
+    if (line[i] === '!' && line[i + 1] === '[') {
+      i += 1;
+    } else if (line[i] !== '[') {
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    let nested = 0;
+    let validLabel = true;
+    while (j < line.length) {
+      const ch = line[j];
+      if (ch === '[') {
+        if (nested > 0) {
+          validLabel = false;
+          break;
+        }
+        nested = 1;
+        j++;
+      } else if (ch === ']') {
+        if (nested > 0) {
+          nested = 0;
+          j++;
+        } else {
+          break;
+        }
+      } else {
+        j++;
+      }
+    }
+    if (!validLabel || j >= line.length || line[j] !== ']' || line[j + 1] !== '(') {
+      i = linkStart + 1;
+      continue;
+    }
+    const closeParen = line.indexOf(')', j + 2);
+    if (closeParen === -1) {
+      break;
+    }
+    const rawTarget = line.slice(j + 2, closeParen);
+    if (rawTarget.length > 0) {
+      results.push({ rawTarget, index: linkStart });
+      i = closeParen + 1;
+    } else {
+      i = j + 2;
+    }
+  }
+  return results;
 }
 
 /** Extract Markdown inline links while ignoring fenced code blocks and inline code spans. */
 export function extractMarkdownLinks(markdownText) {
   const links = [];
-  const linkRe = /!?\[(?:[^[\]]|\[[^\]]*\])*\]\(([^)]+)\)/g;
 
   for (const { lineNumber, text } of iterateNonCodeLines(markdownText)) {
     const cleanedLine = stripInlineCodeSpans(text);
-    linkRe.lastIndex = 0;
-    let match;
-    while ((match = linkRe.exec(cleanedLine)) !== null) {
-      const target = cleanLinkTarget(match[1]);
+    for (const match of scanInlineLinks(cleanedLine)) {
+      const target = cleanLinkTarget(match.rawTarget);
       if (!target) continue;
       links.push({
         target,
@@ -161,12 +283,12 @@ function safeDecodeUri(segment) {
 
 const ADR_FILE_RE = /^\d{4}-[a-z0-9-]+\.md$/i;
 
-function resolveSupersededAdrFallback(adrRoot, candidatePath) {
+function resolveSupersededAdrFallback(cwd, adrRoot, candidatePath) {
   if (path.dirname(candidatePath) !== adrRoot) return null;
   const base = path.basename(candidatePath);
   if (!ADR_FILE_RE.test(base)) return null;
-  const archived = path.join(adrRoot, 'superseded', base);
-  return fs.existsSync(archived) ? archived : null;
+  const archived = resolveContainedPath(cwd, path.posix.join('docs/adr/superseded', base));
+  return archived && fs.existsSync(archived) && fs.statSync(archived).isFile() ? archived : null;
 }
 
 function resolveLinkTarget(cwd, posix, absFile, decodedPath) {
@@ -182,7 +304,7 @@ function resolveLinkTarget(cwd, posix, absFile, decodedPath) {
   }
 
   const adrRoot = path.join(cwd, 'docs', 'adr');
-  const supersededTarget = resolveSupersededAdrFallback(adrRoot, resolvedTarget);
+  const supersededTarget = resolveSupersededAdrFallback(cwd, adrRoot, resolvedTarget);
   if (supersededTarget) {
     return { escaped: false, target: supersededTarget };
   }
@@ -193,7 +315,7 @@ function resolveLinkTarget(cwd, posix, absFile, decodedPath) {
       if (fs.existsSync(fromAdrRoot)) {
         return { escaped: false, target: fromAdrRoot };
       }
-      const archivedFromAdrRoot = resolveSupersededAdrFallback(adrRoot, fromAdrRoot);
+      const archivedFromAdrRoot = resolveSupersededAdrFallback(cwd, adrRoot, fromAdrRoot);
       if (archivedFromAdrRoot) {
         return { escaped: false, target: archivedFromAdrRoot };
       }
@@ -209,7 +331,9 @@ export function checkLinks({ cwd, targetFiles }) {
   const headingCache = new Map();
 
   function getFileHeadings(absPath) {
-    const key = path.resolve(absPath);
+    const safePath = assertContainedRealpath(cwd, absPath);
+    if (!safePath) return new Set();
+    const key = path.resolve(safePath);
     if (!headingCache.has(key)) {
       const text = fs.readFileSync(key, 'utf8');
       headingCache.set(key, extractHeadings(text));
@@ -220,8 +344,8 @@ export function checkLinks({ cwd, targetFiles }) {
   for (const relFile of targetFiles) {
     const posix = toPosixPath(relFile);
     if (!posix.endsWith('.md')) continue;
-    const absFile = path.join(cwd, posix);
-    if (!fs.existsSync(absFile)) continue;
+    const absFile = resolveContainedPath(cwd, posix);
+    if (!absFile || !fs.existsSync(absFile) || !fs.statSync(absFile).isFile()) continue;
 
     const rawText = fs.readFileSync(absFile, 'utf8');
     const links = extractMarkdownLinks(rawText);

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseFrontmatter } from '../parsers/frontmatter.mjs';
-import { resolveNowUtc } from '../utils.mjs';
+import { resolveContainedPath, resolveNowUtc } from '../utils.mjs';
 import { isGovernedDoc, parseIsoDateUtc } from './frontmatter.mjs';
 
 const MS_PER_DAY = 86_400_000;
@@ -23,8 +23,8 @@ export function checkFreshness({ cwd, config, targetFiles, options = {}, now }) 
     const posix = toPosixPath(relFile);
     if (!isGovernedDoc(posix)) continue;
 
-    const absPath = path.join(cwd, posix);
-    if (!fs.existsSync(absPath)) continue;
+    const absPath = resolveContainedPath(cwd, posix);
+    if (!absPath || !fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
 
     const parsed = parseFrontmatter(fs.readFileSync(absPath, 'utf8'));
     if (!parsed.hasFrontmatter || parsed.error || !parsed.data) continue;
