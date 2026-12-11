@@ -6,6 +6,12 @@ The format is based on Keep a Changelog 1.1.0, and this project adheres to Seman
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
+### Added
+- Deterministic ADR-0001 brand contract check (`src/checks/brand.mjs`, `rules.brand.forbiddenHex` and `rules.brand.forbidRoundedRx`) detecting forbidden off-palette hex colors (`brand/forbidden-hex`) and rounded SVG corners (`brand/rounded-corners`, `rx > 0`).
+- Schema validation for `rules.brand` in `src/config.mjs` and unit tests in `test/brand-contract.test.mjs`.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

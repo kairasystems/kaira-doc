@@ -30,6 +30,7 @@ import { checkAdvisory } from '../checks/advisory.mjs';
 import { checkCodeowners } from '../checks/codeowners.mjs';
 import { checkWorkflows } from '../checks/workflows.mjs';
 import { checkLeaks } from '../checks/leaks.mjs';
+import { checkBrandContract } from '../checks/brand.mjs';
 import { checkCompliance } from '../checks/compliance.mjs';
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.kaira-audit', '.agent-memory', 'coverage']);
@@ -146,7 +147,7 @@ export async function runCheckCommand(
   {
     cwd,
     stdout,
-    version = '0.2.0',
+    version = '0.2.1',
     now,
     probeCommand = defaultProbeCommand,
     execAdapter = defaultExecAdapter,
@@ -159,6 +160,7 @@ export async function runCheckCommand(
       checkAdvisory,
       checkWorkflows,
       checkLeaks,
+      checkBrandContract,
     ],
     repoChecks = [checkMatrix, checkLicense, checkDiataxisFolders, checkAdr, checkCodeowners, checkCompliance],
   },

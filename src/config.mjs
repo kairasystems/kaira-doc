@@ -73,6 +73,38 @@ function validateLicenseRules(licenseRules) {
   }
 }
 
+function validateBrandRules(brandRules) {
+  if (brandRules === undefined) {
+    return;
+  }
+  if (!isPlainObject(brandRules)) {
+    throw new ConfigError('Config field "rules.brand" must be a plain object.');
+  }
+  if (brandRules.forbiddenHex !== undefined) {
+    assertStringArray(brandRules.forbiddenHex, 'rules.brand.forbiddenHex');
+    for (const hex of brandRules.forbiddenHex) {
+      if (!/^#?[0-9a-f]{3,8}$/i.test(hex.trim())) {
+        throw new ConfigError(
+          `Config field "rules.brand.forbiddenHex" contains invalid hex color "${hex}".`,
+        );
+      }
+    }
+  }
+  if (brandRules.forbidRoundedRx !== undefined && typeof brandRules.forbidRoundedRx !== 'boolean') {
+    throw new ConfigError('Config field "rules.brand.forbidRoundedRx" must be a boolean.');
+  }
+  if (brandRules.includeExtensions !== undefined) {
+    assertStringArray(brandRules.includeExtensions, 'rules.brand.includeExtensions');
+    for (const ext of brandRules.includeExtensions) {
+      if (!ext.startsWith('.') || ext.length < 2) {
+        throw new ConfigError(
+          `Config field "rules.brand.includeExtensions" entries must start with "." (got "${ext}").`,
+        );
+      }
+    }
+  }
+}
+
 /** Validate and merge raw configuration with DEFAULT_CONFIG. */
 export function validateConfig(raw) {
   if (!isPlainObject(raw)) {
@@ -123,6 +155,7 @@ export function validateConfig(raw) {
   }
 
   validateLicenseRules(merged.rules.license);
+  validateBrandRules(merged.rules.brand);
 
   return {
     mode: merged.mode,
