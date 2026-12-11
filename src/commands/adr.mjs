@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EXIT_CLEAN, OperationalError } from '../findings.mjs';
 import { parseIsoDateUtc } from '../checks/frontmatter.mjs';
-import { assertContainedRealpath } from '../utils.mjs';
+import { assertContainedRealpath, resolveContainedPath } from '../utils.mjs';
 import {
   VALID_ADR_SIMPLE_STATUSES,
   parseAdrFilename,
@@ -25,7 +25,24 @@ function formatAdrNumber(num) {
   return String(num).padStart(4, '0');
 }
 
-function scanAdrFolder(dirPath, isSupersededDir) {
+function scanAdrFolder(cwd, dirRel, isSupersededDir) {
+  const dirPath = resolveContainedPath(cwd, dirRel);
+  if (!dirPath) {
+    const rawPath = path.join(cwd, dirRel);
+    let rawStat = null;
+    try {
+      rawStat = fs.lstatSync(rawPath);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return [];
+      throw err;
+    }
+    if (rawStat) {
+      throw new OperationalError(
+        `Refusing ADR read through symbolic link or outside repository root: ${rawPath}`,
+      );
+    }
+    return [];
+  }
   if (!fs.existsSync(dirPath)) return [];
   const entries = fs.readdirSync(dirPath, { withFileTypes: true });
   const records = [];
@@ -34,7 +51,7 @@ function scanAdrFolder(dirPath, isSupersededDir) {
     if (!isSupersededDir && entry.name.toLowerCase() === 'readme.md') continue;
     const fileMeta = parseAdrFilename(entry.name);
     if (!fileMeta) continue;
-    const absPath = path.join(dirPath, entry.name);
+    const absPath = requireContainedAdrPath(cwd, path.join(dirPath, entry.name));
     const content = fs.readFileSync(absPath, 'utf8');
     const parsed = parseMadr(content);
     records.push({
@@ -55,8 +72,8 @@ export function collectAdrRecords(cwd) {
   return {
     adrRoot,
     supersededRoot,
-    active: scanAdrFolder(adrRoot, false),
-    superseded: scanAdrFolder(supersededRoot, true),
+    active: scanAdrFolder(cwd, 'docs/adr', false),
+    superseded: scanAdrFolder(cwd, 'docs/adr/superseded', true),
   };
 }
 

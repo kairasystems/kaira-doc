@@ -86,7 +86,16 @@ export function parseMadr(markdownText) {
       const content = trimmed.slice(2).trim();
       if (!content.startsWith('**')) continue;
 
-      const segments = content.split(/\s*·\s*(?=\*\*[A-Za-z][^*]*:\*\*)/);
+      const rawParts = content.split('·');
+      const segments = [];
+      for (const rawPart of rawParts) {
+        const trimmedPart = rawPart.trim();
+        if (segments.length > 0 && !/^\*\*[A-Za-z][^*]*:\*\*/.test(trimmedPart)) {
+          segments[segments.length - 1] = `${segments[segments.length - 1]}·${rawPart}`;
+        } else {
+          segments.push(trimmedPart);
+        }
+      }
       for (const segment of segments) {
         const kvMatch = segment.match(/^\*\*([A-Za-z][^*]*?):\*\*\s*(.*)$/);
         if (!kvMatch) continue;

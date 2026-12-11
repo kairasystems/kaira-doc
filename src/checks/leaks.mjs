@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseFrontmatter } from '../parsers/frontmatter.mjs';
-import { BINARY_EXTENSIONS } from '../utils.mjs';
+import { BINARY_EXTENSIONS, escapeRegExp, resolveContainedPath } from '../utils.mjs';
 
 const SKIP_LEAK_FILES = new Set(['.doc-guard.json', '.docguardignore']);
 const TOP_LEVEL_PUBLIC_DOCS = new Set([
@@ -19,8 +19,46 @@ const INTERNAL_EXCLUDED_DIRS = [
   'docs/compliance/',
   'docs/adr/',
 ];
-const INTERNAL_HOSTNAME_RX =
-  /\b(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:internal|corp|local|lan)|intranet\.[a-z0-9.-]+)\b/i;
+const INTERNAL_TLDS = new Set(['internal', 'corp', 'local', 'lan']);
+
+function hasInternalHostname(line) {
+  const lower = line.toLowerCase();
+  let i = 0;
+  while (i < lower.length) {
+    const ch = lower.charCodeAt(i);
+    const isHostChar =
+      (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 45 || ch === 46;
+    if (!isHostChar) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < lower.length) {
+      const c = lower.charCodeAt(j);
+      if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45 || c === 46) {
+        j++;
+      } else {
+        break;
+      }
+    }
+    let token = lower.slice(i, j);
+    while (token.endsWith('.')) {
+      token = token.slice(0, -1);
+    }
+    if (token.includes('.')) {
+      const parts = token.split('.');
+      const last = parts[parts.length - 1];
+      if (INTERNAL_TLDS.has(last) && parts.length >= 2 && parts.every((p) => p.length > 0)) {
+        return true;
+      }
+      if (parts[0] === 'intranet' && parts.length >= 2 && parts.some((p, idx) => idx > 0 && p.length > 0)) {
+        return true;
+      }
+    }
+    i = j;
+  }
+  return false;
+}
 const PLACEHOLDER_USERS = new Set([
   'user',
   'username',
@@ -64,10 +102,6 @@ function hasHardcodedUserPath(text) {
   return false;
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function buildTicketRegexes(prefixes) {
   if (!Array.isArray(prefixes)) return [];
   const regexes = [];
@@ -88,6 +122,9 @@ function isPublicPlaneDoc(posix, rawContent) {
   if (INTERNAL_EXCLUDED_DIRS.some((dir) => posix.startsWith(dir))) {
     return false;
   }
+  if (posix.startsWith('docs/release-notes/')) {
+    return true;
+  }
 
   const parsed = parseFrontmatter(rawContent);
   if (parsed.hasFrontmatter && parsed.data) {
@@ -97,7 +134,7 @@ function isPublicPlaneDoc(posix, rawContent) {
     }
   }
 
-  return posix.startsWith('docs/release-notes/');
+  return false;
 }
 
 /** Scan target files for bannedTerms and public-plane internal hostname/ticket leaks. */
@@ -121,8 +158,8 @@ export function checkLeaks({ cwd, config, targetFiles }) {
     const ext = path.extname(posix).toLowerCase();
     if (BINARY_EXTENSIONS.has(ext)) continue;
 
-    const absPath = path.join(cwd, posix);
-    if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
+    const absPath = resolveContainedPath(cwd, posix);
+    if (!absPath || !fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
 
     const raw = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
     const isPublic = checkPublicPlanes && isPublicPlaneDoc(posix, raw);
@@ -178,7 +215,7 @@ export function checkLeaks({ cwd, config, targetFiles }) {
 
       if (!isPublic) continue;
 
-      if (INTERNAL_HOSTNAME_RX.test(line)) {
+      if (hasInternalHostname(line)) {
         findings.push(
           createFinding({
             ruleId: 'leaks/internal-hostname',

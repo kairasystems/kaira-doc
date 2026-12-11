@@ -28,8 +28,8 @@ Perform deterministic, **read-only** verification of documentation drift, freshn
 
 1. **Inspect environment & adapters:** Run `doc-guard doctor --format json` and review [Detection Rules](../../references/detection.md) to verify configured `mode`, `tier`, detected languages, and available adapters (`markdownlint-cli2`, `vale`, `lychee`, `zizmor`, `actionlint`, `oasdiff`).
 2. **Run branch-scoped verification:** Execute:
-   - `doc-guard check --base <base-ref> --format json` (escalates freshness warnings to errors only on touched files and enforces `Accepted` ADR body immutability).
-   - For scheduled repo-wide freshness audits, run `doc-guard check --strict-freshness`.
+   - `doc-guard check --base <base-ref> --no-doctests --format json` on untrusted PRs/third-party checkouts outside an isolated sandbox (since native doctests and `require: ["doctest"]` execute repository test/build commands), or omit `--no-doctests` inside a trusted/sandboxed checkout (escalates freshness warnings to errors only on touched files and enforces `Accepted` ADR body immutability).
+   - For scheduled repo-wide freshness audits, run `doc-guard check --strict-freshness --no-doctests` on untrusted checkouts (or omit `--no-doctests` inside a trusted/sandboxed checkout).
 3. **Report prioritized findings:** Group results by severity (`error`, `warning`, `skipped`), citing exact `ruleId`, `file`, `line`, and remediation (including `doc-guard` `license/*` findings; delegate transitive SCA and per-file SPDX crawling to `kaira-audit scan --profile deep`).
 
 ## Sibling Ecosystem Handoffs

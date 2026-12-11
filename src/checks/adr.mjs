@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
-import { parseAdrFilename, parseMadr, extractAdrBody } from '../parsers/madr.mjs';
+import { parseAdrFilename, parseMadr } from '../parsers/madr.mjs';
 import { renderAdrIndex } from '../commands/adr.mjs';
 import { resolveContainedPath, resolveGitMergeBase, runGitCommand } from '../utils.mjs';
 
-function readAdrDirectory(dirAbs, isSupersededDir, isIgnored, findings) {
-  if (!fs.existsSync(dirAbs) || !fs.statSync(dirAbs).isDirectory()) {
+function readAdrDirectory(cwd, dirRel, isSupersededDir, isIgnored, findings) {
+  const dirAbs = resolveContainedPath(cwd, dirRel);
+  if (!dirAbs || !fs.existsSync(dirAbs) || !fs.statSync(dirAbs).isDirectory()) {
     return [];
   }
 
@@ -37,7 +38,8 @@ function readAdrDirectory(dirAbs, isSupersededDir, isIgnored, findings) {
       continue;
     }
 
-    const absPath = path.join(dirAbs, entry.name);
+    const absPath = resolveContainedPath(cwd, relPath);
+    if (!absPath) continue;
     const content = fs.readFileSync(absPath, 'utf8');
     const parsed = parseMadr(content);
 
@@ -54,6 +56,40 @@ function readAdrDirectory(dirAbs, isSupersededDir, isIgnored, findings) {
 
   records.sort((a, b) => a.numericId - b.numericId || a.filename.localeCompare(b.filename));
   return records;
+}
+
+function normalizeAdrForImmutability(content, { isArchived = false } = {}) {
+  const normalized = String(content ?? '').replace(/\r\n/g, '\n');
+  if (isArchived) {
+    return normalized.trimEnd();
+  }
+  const lines = normalized.split('\n');
+  const out = [];
+  let inHeader = true;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (inHeader && trimmed.startsWith('## ')) {
+      inHeader = false;
+    }
+    if (inHeader) {
+      if (trimmed.startsWith('- ') && trimmed.includes('·') && /\*\*Status:\*\*/i.test(trimmed)) {
+        const cleanedParts = trimmed
+          .slice(2)
+          .split('·')
+          .map((p) => p.trim())
+          .filter((p) => !/^\*\*Status:\*\*/i.test(p));
+        if (cleanedParts.length > 0) {
+          out.push(`- ${cleanedParts.join(' · ')}`);
+        }
+        continue;
+      }
+      if (/^-\s+\*\*Status:\*\*/i.test(trimmed)) {
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join('\n').trimEnd();
 }
 
 function checkImmutability({ cwd, baseRef, allRecords, findings }) {
@@ -95,29 +131,37 @@ function checkImmutability({ cwd, baseRef, allRecords, findings }) {
       continue;
     }
 
-    if (baseParsed.statusKind === 'Accepted' && rec.parsed.statusKind !== 'Accepted' && rec.parsed.statusKind !== 'Superseded') {
+    if (
+      (isArchivedBase && rec.parsed.statusKind !== 'Superseded') ||
+      (baseParsed.statusKind === 'Accepted' &&
+        rec.parsed.statusKind !== 'Accepted' &&
+        rec.parsed.statusKind !== 'Superseded')
+    ) {
       findings.push(
         createFinding({
           ruleId: 'adr/accepted-body-mutated',
           severity: 'error',
-          message: `Accepted ADR-${rec.number} status was reverted to "${rec.parsed.status}" relative to ${baseRef} (Accepted decisions cannot be reverted).`,
+          message: `Immutable ADR-${rec.number} status was reverted to "${rec.parsed.status}" relative to ${baseRef} (Accepted/archived decisions cannot be reverted).`,
           file: rec.relPath,
           line: rec.parsed.keyLines.status ?? 1,
-          remediation: 'Restore Status to Accepted or use "doc-guard adr supersede" to evolve the decision.',
+          remediation: 'Restore immutable Status or use "doc-guard adr supersede" to evolve the decision.',
         }),
       );
       continue;
     }
 
-    if (extractAdrBody(baseContent) !== extractAdrBody(rec.content)) {
+    if (
+      normalizeAdrForImmutability(baseContent, { isArchived: isArchivedBase }) !==
+      normalizeAdrForImmutability(rec.content, { isArchived: isArchivedBase })
+    ) {
       findings.push(
         createFinding({
           ruleId: 'adr/accepted-body-mutated',
           severity: 'error',
-          message: `Accepted ADR-${rec.number} body was modified relative to ${baseRef} (Accepted decisions are immutable).`,
+          message: `Accepted ADR-${rec.number} content was modified relative to ${baseRef} (Accepted/archived decisions are immutable).`,
           file: rec.relPath,
           line: 1,
-          remediation: 'Revert edits to the Accepted ADR body and use "doc-guard adr supersede" to evolve the decision.',
+          remediation: 'Revert edits to the Accepted/archived ADR and use "doc-guard adr supersede" to evolve the decision.',
         }),
       );
     }
@@ -175,12 +219,12 @@ function validateAdrLinks({ cwd, rec, byRelPath, findings }) {
   }
 }
 
-function checkAdrIndexSync({ adrRoot, active, superseded, isIgnored, findings }) {
+function checkAdrIndexSync({ cwd, active, superseded, isIgnored, findings }) {
   const indexRel = 'docs/adr/README.md';
   if (isIgnored(indexRel)) return;
 
-  const indexAbs = path.join(adrRoot, 'README.md');
-  if (!fs.existsSync(indexAbs)) {
+  const indexAbs = resolveContainedPath(cwd, indexRel);
+  if (!indexAbs || !fs.existsSync(indexAbs) || !fs.statSync(indexAbs).isFile()) {
     findings.push(
       createFinding({
         ruleId: 'adr/index-missing',
@@ -216,18 +260,17 @@ export function checkAdr({ cwd, config, options = {}, isIgnored = () => false })
     return [];
   }
 
-  const adrRoot = path.join(cwd, 'docs', 'adr');
+  const adrRoot = resolveContainedPath(cwd, 'docs/adr');
   const findings = [];
-  if (!fs.existsSync(adrRoot) || !fs.statSync(adrRoot).isDirectory()) {
+  if (!adrRoot || !fs.existsSync(adrRoot) || !fs.statSync(adrRoot).isDirectory()) {
     if (options.base) {
       checkImmutability({ cwd, baseRef: options.base, allRecords: [], findings });
     }
     return findings;
   }
 
-  const supersededRoot = path.join(adrRoot, 'superseded');
-  const active = readAdrDirectory(adrRoot, false, isIgnored, findings);
-  const superseded = readAdrDirectory(supersededRoot, true, isIgnored, findings);
+  const active = readAdrDirectory(cwd, 'docs/adr', false, isIgnored, findings);
+  const superseded = readAdrDirectory(cwd, 'docs/adr/superseded', true, isIgnored, findings);
   const allRecords = [...active, ...superseded];
 
   if (allRecords.length === 0 && findings.length === 0) {
@@ -307,7 +350,7 @@ export function checkAdr({ cwd, config, options = {}, isIgnored = () => false })
     validateAdrLinks({ cwd, rec, byRelPath, findings });
   }
 
-  checkAdrIndexSync({ adrRoot, active, superseded, isIgnored, findings });
+  checkAdrIndexSync({ cwd, adrRoot, active, superseded, isIgnored, findings });
 
   if (options.base) {
     checkImmutability({ cwd, baseRef: options.base, allRecords, findings });

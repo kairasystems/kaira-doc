@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createFinding } from '../findings.mjs';
+import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseAreasYaml, compileCodeowners } from '../parsers/areas-yaml.mjs';
-import { matchGlobLinear } from '../utils.mjs';
+import { matchGlobLinear, resolveContainedPath } from '../utils.mjs';
 
 export const REQUIRED_CODEOWNERS_LOCKS = [
   '/.github/',
@@ -14,25 +14,57 @@ export const REQUIRED_CODEOWNERS_LOCKS = [
 ];
 
 const LOCK_PROBE_PATHS = Object.freeze({
-  '/.github/': '.github/probe.yml',
-  '/.github/workflows/': '.github/workflows/ci.yml',
-  '/AGENTS.md': 'AGENTS.md',
-  '/CLAUDE.md': 'CLAUDE.md',
-  '/GEMINI.md': 'GEMINI.md',
-  '/skills/': 'skills/probe/SKILL.md',
+  '/.github/': [
+    '.github/probe.yml',
+    '.github/CODEOWNERS',
+    '.github/areas.yaml',
+    '.github/dependabot.yml',
+    '.github/PULL_REQUEST_TEMPLATE.md',
+  ],
+  '/.github/workflows/': [
+    '.github/workflows/ci.yml',
+    '.github/workflows/deploy.yaml',
+  ],
+  '/.forgejo/': ['.forgejo/probe.yml', '.forgejo/PULL_REQUEST_TEMPLATE.md'],
+  '/.forgejo/workflows/': ['.forgejo/workflows/ci.yml', '.forgejo/workflows/deploy.yaml'],
+  '/.docguardignore': ['.docguardignore'],
+  '/AGENTS.md': ['AGENTS.md'],
+  '/CLAUDE.md': ['CLAUDE.md'],
+  '/GEMINI.md': ['GEMINI.md'],
+  '/skills/': [
+    'skills/probe/SKILL.md',
+    'skills/probe/run.mjs',
+    'skills/probe/run.sh',
+    'skills/probe/tool.ts',
+    'skills/probe/helper.py',
+    'skills/probe/config.json',
+  ],
 });
 
-const OWNER_RX = /^(?:@[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?|[^\s@]+@[^\s@]+\.[^\s@]+)$/;
+const OWNER_RX =
+  /^(?:@[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?|[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+)$/;
 
-function codeownersPatternMatches(pattern, probePath) {
-  if (pattern === '*' || pattern === '**' || pattern === '/**') {
-    return true;
+function trimSlashes(str) {
+  let start = 0;
+  let end = str.length;
+  while (start < end && str[start] === '/') start++;
+  while (end > start && str[end - 1] === '/') end--;
+  return str.slice(start, end);
+}
+
+function findInlineCommentStart(raw) {
+  for (let i = 1; i < raw.length; i++) {
+    if (raw[i] === '#' && /\s/.test(raw[i - 1])) {
+      let j = i - 1;
+      while (j > 0 && /\s/.test(raw[j])) j--;
+      return j + 1;
+    }
   }
-  const anchored = pattern.startsWith('/');
-  const dirOnly = pattern.endsWith('/');
-  const core = pattern.replace(/^\/+/, '').replace(/\/+$/, '');
-  if (!core) return true;
+  return -1;
+}
 
+function singlePatternMatches(core, anchored, dirOnly, probePath) {
+  if (!core) return true;
   if (anchored) {
     if (dirOnly) {
       return matchGlobLinear(`${core}/**`, probePath);
@@ -50,15 +82,108 @@ function codeownersPatternMatches(pattern, probePath) {
   );
 }
 
+function codeownersPatternMatches(pattern, probePaths) {
+  const probes = Array.isArray(probePaths) ? probePaths : [probePaths];
+  if (pattern === '*' || pattern === '**' || pattern === '/**') {
+    return true;
+  }
+  const anchored = pattern.startsWith('/');
+  const dirOnly = pattern.endsWith('/');
+  const core = trimSlashes(pattern);
+  if (!core) return true;
+
+  const coreVariants = [core];
+  if (core.includes('/**/')) {
+    const seen = new Set(coreVariants);
+    for (let v = 0; v < coreVariants.length && coreVariants.length < 16; v++) {
+      const cur = coreVariants[v];
+      let idx = cur.indexOf('/**/');
+      while (idx !== -1) {
+        const collapsed = `${cur.slice(0, idx)}/${cur.slice(idx + 4)}`;
+        if (!seen.has(collapsed)) {
+          seen.add(collapsed);
+          coreVariants.push(collapsed);
+        }
+        idx = cur.indexOf('/**/', idx + 1);
+      }
+    }
+  }
+
+  for (const probePath of probes) {
+    for (const variant of coreVariants) {
+      if (singlePatternMatches(variant, anchored, dirOnly, probePath)) {
+        return true;
+      }
+      if (variant.startsWith('**/')) {
+        const stripped = variant.slice(3);
+        if (singlePatternMatches(stripped, false, dirOnly, probePath)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function collectLockProbePaths(cwd, lockPattern) {
+  const staticProbes = LOCK_PROBE_PATHS[lockPattern] ?? [trimSlashes(lockPattern)];
+  if (!lockPattern.endsWith('/')) {
+    return staticProbes;
+  }
+
+  const relDir = trimSlashes(lockPattern);
+  const absDir = resolveContainedPath(cwd, relDir);
+  if (!absDir || !fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
+    return staticProbes;
+  }
+
+  const probes = new Set(staticProbes);
+  const visit = (currentAbs, currentRel) => {
+    for (const entry of fs.readdirSync(currentAbs, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const nextRel = toPosixPath(path.posix.join(currentRel, entry.name));
+      const nextAbs = resolveContainedPath(cwd, nextRel);
+      if (!nextAbs) continue;
+      if (entry.isDirectory()) {
+        visit(nextAbs, nextRel);
+      } else if (entry.isFile()) {
+        probes.add(nextRel);
+      }
+    }
+  };
+  visit(absDir, relDir);
+  return [...probes];
+}
+
 const REQUIRED_LOCK_SET = new Set(REQUIRED_CODEOWNERS_LOCKS);
 
-function ruleTargetsLockedSubpath(rulePattern, lockPattern) {
-  if (!lockPattern.endsWith('/') || REQUIRED_LOCK_SET.has(rulePattern)) {
+function getEffectiveRequiredLocks(cwd, areasSource) {
+  const locks = [...REQUIRED_CODEOWNERS_LOCKS];
+  const ignoreAbs = resolveContainedPath(cwd, '.docguardignore');
+  if (ignoreAbs && fs.existsSync(ignoreAbs) && fs.statSync(ignoreAbs).isFile()) {
+    locks.push('/.docguardignore');
+  }
+  const forgejoAbs = resolveContainedPath(cwd, '.forgejo');
+  if (forgejoAbs && fs.existsSync(forgejoAbs) && fs.statSync(forgejoAbs).isDirectory()) {
+    locks.push('/.forgejo/');
+  }
+  const forgejoWfAbs = resolveContainedPath(cwd, '.forgejo/workflows');
+  if (forgejoWfAbs && fs.existsSync(forgejoWfAbs) && fs.statSync(forgejoWfAbs).isDirectory()) {
+    locks.push('/.forgejo/workflows/');
+  }
+  if (areasSource && areasSource.rel.startsWith('.forgejo/') && !locks.includes('/.forgejo/')) {
+    locks.push('/.forgejo/');
+  }
+  return locks;
+}
+
+function ruleTargetsLockedSubpath(rulePattern, lockPattern, effectiveLockSet) {
+  if (!lockPattern.endsWith('/') || effectiveLockSet.has(rulePattern)) {
     return false;
   }
   const lockPrefix = lockPattern.slice(1);
-  const normRule = rulePattern.replace(/^\/+/, '');
-  return normRule.startsWith(lockPrefix) && normRule !== lockPrefix;
+  const normRule = trimSlashes(rulePattern);
+  return normRule.startsWith(lockPrefix) && normRule !== lockPrefix.slice(0, -1);
 }
 
 function parseCodeownersRules(text) {
@@ -71,7 +196,7 @@ function parseCodeownersRules(text) {
     const raw = lines[i].trim();
     if (!raw || raw.startsWith('#')) continue;
 
-    const commentIdx = raw.search(/\s+#/);
+    const commentIdx = findInlineCommentStart(raw);
     const effective = (commentIdx === -1 ? raw : raw.slice(0, commentIdx)).trim();
     if (!effective) continue;
 
@@ -93,8 +218,8 @@ const AREAS_CANDIDATES = [
 function findAreasSource(cwd, isIgnored) {
   for (const rel of AREAS_CANDIDATES) {
     if (isIgnored(rel)) continue;
-    const abs = path.join(cwd, rel);
-    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+    const abs = resolveContainedPath(cwd, rel);
+    if (abs && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       return { rel, abs };
     }
   }
@@ -106,13 +231,39 @@ export function checkCodeowners({ cwd, isIgnored = () => false }) {
   const codeownersRel = '.github/CODEOWNERS';
   if (isIgnored(codeownersRel)) return [];
 
-  const codeownersAbs = path.join(cwd, '.github', 'CODEOWNERS');
+  const findings = [];
+  const codeownersAbs = resolveContainedPath(cwd, codeownersRel);
+  if (!codeownersAbs) {
+    let rawExists = false;
+    try {
+      rawExists =
+        Boolean(fs.lstatSync(path.join(cwd, '.github'))) ||
+        Boolean(fs.lstatSync(path.join(cwd, '.github', 'CODEOWNERS')));
+    } catch (err) {
+      if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') {
+        throw err;
+      }
+      rawExists = false;
+    }
+    if (rawExists) {
+      findings.push(
+        createFinding({
+          ruleId: 'codeowners/symlink-disallowed',
+          severity: 'error',
+          message: '.github/CODEOWNERS or a parent directory is a symbolic link escaping containment.',
+          file: codeownersRel,
+          line: 1,
+          remediation: 'Replace the symbolic link with a regular directory and file inside the repository root.',
+        }),
+      );
+    }
+    return findings;
+  }
+
   const codeownersStat = fs.existsSync(codeownersAbs) ? fs.statSync(codeownersAbs) : null;
   const hasCodeowners = Boolean(codeownersStat && codeownersStat.isFile());
   const codeownersIsDir = Boolean(codeownersStat && codeownersStat.isDirectory());
   const areasSource = findAreasSource(cwd, isIgnored);
-
-  const findings = [];
 
   if (codeownersIsDir) {
     findings.push(
@@ -180,7 +331,9 @@ export function checkCodeowners({ cwd, isIgnored = () => false }) {
     }
   }
 
-  for (const lockPattern of REQUIRED_CODEOWNERS_LOCKS) {
+  const effectiveLocks = getEffectiveRequiredLocks(cwd, areasSource);
+  const effectiveLockSet = new Set(effectiveLocks);
+  for (const lockPattern of effectiveLocks) {
     let lockIdx = -1;
     for (let i = 0; i < rules.length; i++) {
       if (rules[i].pattern === lockPattern) {
@@ -202,11 +355,14 @@ export function checkCodeowners({ cwd, isIgnored = () => false }) {
       continue;
     }
 
-    const probePath = LOCK_PROBE_PATHS[lockPattern];
+    const probePaths = collectLockProbePaths(cwd, lockPattern);
     for (let i = lockIdx + 1; i < rules.length; i++) {
+      if (effectiveLockSet.has(rules[i].pattern) && rules[i].pattern.startsWith(lockPattern)) {
+        continue;
+      }
       if (
-        codeownersPatternMatches(rules[i].pattern, probePath) ||
-        ruleTargetsLockedSubpath(rules[i].pattern, lockPattern)
+        codeownersPatternMatches(rules[i].pattern, probePaths) ||
+        ruleTargetsLockedSubpath(rules[i].pattern, lockPattern, effectiveLockSet)
       ) {
         findings.push(
           createFinding({

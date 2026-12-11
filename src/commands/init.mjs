@@ -9,12 +9,26 @@ import {
 } from '../config.mjs';
 import { EXIT_CLEAN } from '../findings.mjs';
 import { detectLanguages, loadLanguageProfiles } from '../profiles.mjs';
-import { parseCsvList } from '../utils.mjs';
+import { parseCsvList, resolveContainedPath } from '../utils.mjs';
 
 /** Scaffold a BOM-free LF .doc-guard.json file in cwd. */
 export function runInitCommand(options, { cwd, stdout, referencesDir }) {
-  const targetPath = path.join(cwd, CONFIG_FILENAME);
-  if (fs.existsSync(targetPath) && !options.force) {
+  const targetPath = resolveContainedPath(cwd, CONFIG_FILENAME);
+  if (!targetPath) {
+    throw new ConfigError(
+      `Refusing ${CONFIG_FILENAME} write through symbolic link or outside repository root.`,
+    );
+  }
+  let existingStat = null;
+  try {
+    existingStat = fs.lstatSync(targetPath);
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') throw err;
+  }
+  if (existingStat?.isSymbolicLink()) {
+    throw new ConfigError(`Refusing to overwrite symlinked ${CONFIG_FILENAME}.`);
+  }
+  if (existingStat && !options.force) {
     throw new ConfigError(
       `${CONFIG_FILENAME} already exists. Pass --force to overwrite it.`,
     );

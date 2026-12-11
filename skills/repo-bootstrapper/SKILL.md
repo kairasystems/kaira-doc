@@ -12,6 +12,8 @@ metadata:
 
 # Repo Bootstrapper
 
+> **User-Invoked Only (`disable-model-invocation: true`):** Run this skill only on an explicit user request; if activated autonomously in a client that does not enforce `disable-model-invocation`, stop and ask for explicit user confirmation before running `doc-guard init` or scaffolding files.
+
 Scaffold right-sized documentation and repository governance baselines tailored to **Mode** (`oss | commercial | open-core`) and **Maturity Tier** (`1 | 2 | 3`).
 
 ## When to Use (Positive Triggers)

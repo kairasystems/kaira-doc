@@ -12,6 +12,8 @@ metadata:
 
 # Repo Security Hardener
 
+> **User-Invoked Only (`disable-model-invocation: true`):** Run this skill only on an explicit user request; if activated autonomously in a client that does not enforce `disable-model-invocation`, stop and ask for explicit user confirmation before auditing or drafting security/compliance diffs.
+
 > **Engineering-Only Disclaimer:** Templates and checks in this workflow support engineering governance and audit readiness only and do **not** constitute formal legal, regulatory, or compliance counsel.
 
 Audit repository supply-chain controls, governance locks, advisory instruction safety, and opt-in EU CRA / SOC 2 Type II readiness, producing **reviewable diffs only**.

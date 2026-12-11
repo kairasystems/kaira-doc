@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseFrontmatter } from '../parsers/frontmatter.mjs';
+import { extractAtxHeading, resolveContainedPath } from '../utils.mjs';
 
 export const VALID_DIATAXIS = ['tutorial', 'how-to', 'reference', 'explanation'];
 export const VALID_RECORD_TYPES = ['rfc', 'runbook', 'postmortem', 'deprecation', 'compliance'];
@@ -70,9 +71,9 @@ function extractBodyHeadingTexts(body) {
       continue;
     }
     if (inFence) continue;
-    const hMatch = rawLine.match(/^#{1,6}\s+(.+?)\s*#*\s*$/);
-    if (hMatch) {
-      headings.push(hMatch[1].toLowerCase());
+    const hText = extractAtxHeading(rawLine);
+    if (hText) {
+      headings.push(hText.toLowerCase());
     }
   }
   return headings;
@@ -232,8 +233,8 @@ export function checkFrontmatter({ cwd, config, targetFiles }) {
     const posix = toPosixPath(relFile);
     if (!isGovernedDoc(posix)) continue;
 
-    const absPath = path.join(cwd, posix);
-    if (!fs.existsSync(absPath)) continue;
+    const absPath = resolveContainedPath(cwd, posix);
+    if (!absPath || !fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
 
     const raw = fs.readFileSync(absPath, 'utf8');
     const parsed = parseFrontmatter(raw);
@@ -384,17 +385,20 @@ export function checkFrontmatter({ cwd, config, targetFiles }) {
   return findings;
 }
 
-function hasPopulatedMarkdown(dirAbs, baseRel, isIgnored) {
+function hasPopulatedMarkdown(cwd, dirAbs, baseRel, isIgnored) {
   const entries = fs.readdirSync(dirAbs, { withFileTypes: true });
   for (const entry of entries) {
     const rel = toPosixPath(path.posix.join(baseRel, entry.name));
+    if (entry.isSymbolicLink()) continue;
     if (entry.isDirectory()) {
       if (isIgnored(`${rel}/`) || isIgnored(rel)) continue;
-      if (hasPopulatedMarkdown(path.join(dirAbs, entry.name), rel, isIgnored)) {
+      const safeSub = resolveContainedPath(cwd, rel);
+      if (!safeSub) continue;
+      if (hasPopulatedMarkdown(cwd, safeSub, rel, isIgnored)) {
         return true;
       }
     } else if (entry.isFile() && entry.name.endsWith('.md')) {
-      if (!isIgnored(rel)) return true;
+      if (!isIgnored(rel) && resolveContainedPath(cwd, rel)) return true;
     }
   }
   return false;
@@ -408,12 +412,12 @@ export function checkDiataxisFolders({ cwd, config, isIgnored = () => false }) {
   for (const folder of Object.keys(DIATAXIS_FOLDER_MAP)) {
     const relDir = `docs/${folder}`;
     if (isIgnored(`${relDir}/`) || isIgnored(relDir)) continue;
-    const absDir = path.join(cwd, 'docs', folder);
-    if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
+    const absDir = resolveContainedPath(cwd, relDir);
+    if (!absDir || !fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
       continue;
     }
 
-    const populated = hasPopulatedMarkdown(absDir, relDir, isIgnored);
+    const populated = hasPopulatedMarkdown(cwd, absDir, relDir, isIgnored);
     if (!populated) {
       findings.push(
         createFinding({

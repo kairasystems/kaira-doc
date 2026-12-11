@@ -25,11 +25,32 @@ export function parseCsvList(raw) {
     .filter(Boolean);
 }
 
+/** Extract ATX Markdown heading text linearly (without backtracking on trailing whitespace/#). */
+export function extractAtxHeading(rawLine) {
+  if (typeof rawLine !== 'string') return null;
+  let i = 0;
+  while (i < rawLine.length && i < 6 && rawLine[i] === '#') {
+    i++;
+  }
+  if (i === 0 || i >= rawLine.length || (rawLine[i] !== ' ' && rawLine[i] !== '\t')) {
+    return null;
+  }
+  while (i < rawLine.length && /\s/.test(rawLine[i])) i++;
+  let end = rawLine.length;
+  while (end > i && /\s/.test(rawLine[end - 1])) end--;
+  while (end > i && rawLine[end - 1] === '#') end--;
+  while (end > i && /\s/.test(rawLine[end - 1])) end--;
+  return end > i ? rawLine.slice(i, end) : null;
+}
+
 /**
  * Resolve targetPath relative to baseDir (or rootDir) and return null if the
  * resolved path escapes rootDir lexically or via symlinks.
  */
 export function resolveContainedPath(rootDir, targetPath, baseDir = rootDir) {
+  if (typeof targetPath !== 'string' || targetPath.includes('\0')) {
+    return null;
+  }
   const absRoot = path.resolve(rootDir);
   const absTarget = path.resolve(baseDir, targetPath);
   const rel = path.relative(absRoot, absTarget);
@@ -57,6 +78,9 @@ export function assertContainedRealpath(rootDir, targetPath) {
     if (rootStat.isSymbolicLink()) return null;
     realRoot = fs.realpathSync(absRoot);
   } catch (err) {
+    if (err && (err.code === 'ENOTDIR' || err.code === 'ENAMETOOLONG')) {
+      return null;
+    }
     if (err && err.code === 'ENOENT') {
       return absTarget;
     }
@@ -73,7 +97,7 @@ export function assertContainedRealpath(rootDir, targetPath) {
     try {
       st = fs.lstatSync(cur);
     } catch (err) {
-      if (err && err.code === 'ENOENT') {
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'ENAMETOOLONG')) {
         break;
       }
       throw err;
@@ -200,11 +224,115 @@ export function resolveNowUtc(now) {
 }
 
 /** Read a regular UTF-8 text file if present and strip any leading BOM, or return null. */
-export function readTextFileIfPresent(filePath) {
-  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+export function readTextFileIfPresent(filePath, rootDir = null) {
+  const safePath = rootDir ? assertContainedRealpath(rootDir, filePath) : filePath;
+  if (!safePath || !fs.existsSync(safePath) || !fs.statSync(safePath).isFile()) {
     return null;
   }
-  return fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+  return fs.readFileSync(safePath, 'utf8').replace(/^\uFEFF/, '');
+}
+
+/** Resolve relPath inside rootDir and read its UTF-8 content without BOM, or return null. */
+export function readContainedTextFile(rootDir, relPath) {
+  const safePath = resolveContainedPath(rootDir, relPath);
+  if (!safePath || !fs.existsSync(safePath) || !fs.statSync(safePath).isFile()) {
+    return null;
+  }
+  return fs.readFileSync(safePath, 'utf8').replace(/^\uFEFF/, '');
+}
+
+/** Escape special regular-expression metacharacters in literal user text. */
+export function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Resolve a bare binary name strictly from PATH directories outside cwd/process.cwd(),
+ * verifying realpaths (and win32 case-insensitive paths) so repo-root executables cannot hijack execution.
+ */
+export function resolveSafeExecutable(binary, cwd = process.cwd()) {
+  if (typeof binary !== 'string' || !binary.trim()) return null;
+  if (path.isAbsolute(binary) || binary.includes('/') || binary.includes('\\')) {
+    return null;
+  }
+
+  const normalizeForCompare = (p) => {
+    const resolved = path.resolve(p);
+    let real = resolved;
+    try {
+      real = fs.realpathSync(resolved);
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') throw err;
+    }
+    return process.platform === 'win32'
+      ? { raw: resolved.toLowerCase(), real: real.toLowerCase() }
+      : { raw: resolved, real };
+  };
+
+  const isInsideOrEqual = (candidateNorm, blockedNorm) => {
+    for (const root of [blockedNorm.raw, blockedNorm.real]) {
+      for (const cand of [candidateNorm.raw, candidateNorm.real]) {
+        if (cand === root || cand.startsWith(`${root}${path.sep}`)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const blockedCwd = normalizeForCompare(cwd);
+  const blockedProc = normalizeForCompare(process.cwd());
+  const rawPath = process.env.PATH ?? process.env.Path ?? '';
+  const dirs = rawPath.split(path.delimiter).filter(Boolean);
+  const exts =
+    process.platform === 'win32'
+      ? path.extname(binary)
+        ? ['']
+        : ['.exe', '.com', '.cmd', '.bat']
+      : [''];
+
+  for (const rawDir of dirs) {
+    const trimmed = rawDir.trim();
+    if (!trimmed || trimmed === '.') continue;
+    const dirNorm = normalizeForCompare(trimmed);
+    if (isInsideOrEqual(dirNorm, blockedCwd) || isInsideOrEqual(dirNorm, blockedProc)) {
+      continue;
+    }
+
+    for (const ext of exts) {
+      const candidate = path.join(path.resolve(trimmed), `${binary}${ext}`);
+      let st;
+      try {
+        st = fs.lstatSync(candidate);
+      } catch (err) {
+        if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) continue;
+        throw err;
+      }
+      if (!st.isFile() && !st.isSymbolicLink()) continue;
+      let realCandidate;
+      try {
+        const realStat = fs.statSync(candidate);
+        if (!realStat.isFile()) continue;
+        realCandidate = fs.realpathSync(candidate);
+      } catch (err) {
+        if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) continue;
+        throw err;
+      }
+      const candNorm = normalizeForCompare(realCandidate);
+      if (isInsideOrEqual(candNorm, blockedCwd) || isInsideOrEqual(candNorm, blockedProc)) {
+        continue;
+      }
+      if (process.platform !== 'win32') {
+        try {
+          fs.accessSync(realCandidate, fs.constants.X_OK);
+        } catch {
+          continue;
+        }
+      }
+      return realCandidate;
+    }
+  }
+  return null;
 }
 
 /**
@@ -212,9 +340,14 @@ export function readTextFileIfPresent(filePath) {
  * non-zero, and throwing OperationalError on spawn/system failures.
  */
 export function runGitCommand(args, cwd) {
+  const safeGit = resolveSafeExecutable('git', cwd);
+  if (!safeGit) {
+    throw new OperationalError('git executable not found on safe PATH outside repository root.');
+  }
   try {
-    return execFileSync('git', args, {
+    return execFileSync(safeGit, args, {
       cwd,
+      env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });

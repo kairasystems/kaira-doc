@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding } from '../findings.mjs';
-import { readTextFileIfPresent, assertContainedRealpath } from '../utils.mjs';
+import { assertContainedRealpath, readContainedTextFile, readTextFileIfPresent, resolveContainedPath } from '../utils.mjs';
 import { loadLicenseCatalog, parseSpdxExpression } from '../parsers/spdx.mjs';
 import { parseRootManifestLicenses, parseReuseToml } from '../parsers/manifests.mjs';
 import { LICENSE_VARIANTS } from './matrix.mjs';
@@ -26,8 +26,8 @@ const OPEN_SOURCE_CLAIM_RX = /\bopen[\s-]+source\b/i;
 /** Locate the root license file among supported variants, or null if none exists. */
 export function findRootLicenseFile(cwd) {
   for (const variant of LICENSE_VARIANTS) {
-    const absPath = path.join(cwd, variant);
-    if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+    const absPath = resolveContainedPath(cwd, variant);
+    if (absPath && fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
       return variant;
     }
   }
@@ -176,7 +176,7 @@ function validateSpdxSource(expr, file, line, catalog, findings) {
 }
 
 function findReadmeOpenSourceClaim(cwd) {
-  const raw = readTextFileIfPresent(path.join(cwd, 'README.md'));
+  const raw = readContainedTextFile(cwd, 'README.md');
   if (raw === null) {
     return null;
   }
@@ -196,7 +196,7 @@ const NOTICE_VARIANTS = ['NOTICE', 'NOTICE.txt', 'NOTICE.md'];
 
 function hasNonEmptyNotice(cwd) {
   for (const variant of NOTICE_VARIANTS) {
-    const text = readTextFileIfPresent(path.join(cwd, variant));
+    const text = readContainedTextFile(cwd, variant);
     if (text !== null && text.trim().length > 0) return true;
   }
   return false;
@@ -235,6 +235,7 @@ function isManifestCompatibleWithBaseline(
   baselineIds,
   allowGnuFamily,
   expectedParsed = null,
+  baselineHasAnd = false,
 ) {
   if (expectedParsed) {
     return canonicalizeSpdxAst(manifestParsed.ast) === canonicalizeSpdxAst(expectedParsed.ast);
@@ -244,6 +245,14 @@ function isManifestCompatibleWithBaseline(
   const manifestNorm = new Set(
     manifestParsed.licenses.map((id) => normalizeIdForParity(id, allowGnuFamily)),
   );
+  if (baselineHasAnd) {
+    return (
+      manifestParsed.hasAnd &&
+      !manifestParsed.hasOr &&
+      [...baseNorm].every((id) => manifestNorm.has(id)) &&
+      [...manifestNorm].every((id) => baseNorm.has(id))
+    );
+  }
   if (manifestParsed.hasAnd) {
     return [...manifestNorm].every((id) => baseNorm.has(id));
   }
@@ -269,7 +278,7 @@ function checkOpenCoreBoundary(cwd, tier, rootContent, findings) {
   let eeContent = null;
 
   for (const rel of eeCandidates) {
-    const text = readTextFileIfPresent(path.join(cwd, rel))?.trim();
+    const text = readContainedTextFile(cwd, rel)?.trim();
     if (text) {
       eeContent = text;
       break;
@@ -298,7 +307,7 @@ function checkOpenCoreBoundary(cwd, tier, rootContent, findings) {
     );
   }
 
-  const contribText = readTextFileIfPresent(path.join(cwd, 'CONTRIBUTING.md'));
+  const contribText = readContainedTextFile(cwd, 'CONTRIBUTING.md');
   const hasDcoOrCla =
     contribText !== null && DCO_CLA_SIGNALS.some((rx) => rx.test(contribText));
   if (!hasDcoOrCla) {
@@ -318,14 +327,22 @@ function normalizePrefix(rawPrefix) {
   return String(rawPrefix).replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '');
 }
 
-function expressionSatisfiesTarget(coveredIds, targetParsed) {
+function expressionSatisfiesTarget(coveredIds, targetParsed, coveringParsed = null) {
+  if (coveringParsed?.hasAnd) {
+    const targetSet = new Set(targetParsed.licenses);
+    if (coveringParsed.licenses.some((id) => !targetSet.has(id))) {
+      return false;
+    }
+  }
   if (targetParsed.hasAnd) {
     return targetParsed.licenses.every((id) => coveredIds.has(id));
   }
   return targetParsed.licenses.some((id) => coveredIds.has(id));
 }
 
-function prefixHasLicenseFile(cwd, prefix, targetParsed, catalog) {
+const NON_CODE_ARTIFACT_CATEGORIES = new Set(['content', 'data', 'ai-model']);
+
+function prefixHasLicenseFile(cwd, prefix, targetParsed, catalog, nonCodeIdsOut) {
   if (!prefix) return false;
   const safePrefixDir = assertContainedRealpath(cwd, path.join(cwd, prefix));
   if (!safePrefixDir) {
@@ -338,16 +355,26 @@ function prefixHasLicenseFile(cwd, prefix, targetParsed, catalog) {
     const text = readTextFileIfPresent(candidatePath)?.trim();
     if (!text) continue;
 
+    const relVariant = `${prefix}/${variant}`;
     const detected = new Set(identifyLicenseText(text, catalog));
+    for (const id of detected) {
+      nonCodeIdsOut.add(id);
+    }
+    const parsedHeaders = [];
     for (const rawLine of text.split(/\r?\n/)) {
       const m = rawLine.match(SPDX_HEADER_RX);
       if (!m) continue;
       const parsed = parseSpdxExpression(m[1], catalog);
       if (parsed.ok) {
-        for (const id of parsed.licenses) detected.add(id);
+        parsedHeaders.push(parsed);
+        for (const id of parsed.licenses) {
+          detected.add(id);
+          nonCodeIdsOut.add(id);
+        }
       }
     }
-    if (detected.size > 0 && expressionSatisfiesTarget(detected, targetParsed)) {
+    const headerHasIncompatibleAnd = parsedHeaders.some((p) => p.hasAnd && !expressionSatisfiesTarget(detected, targetParsed, p));
+    if (detected.size > 0 && !headerHasIncompatibleAnd && expressionSatisfiesTarget(detected, targetParsed)) {
       return true;
     }
   }
@@ -367,6 +394,7 @@ function reusePatternMatchesPrefix(pattern, prefix) {
 function checkReuseAndMultiArtifact(cwd, multiArtifactPaths, catalog, findings) {
   const reuse = parseReuseToml(cwd);
   const validReuseAnnotations = [];
+  const multiArtifactDetectedIds = new Set();
 
   if (reuse.exists) {
     if (reuse.version !== 1) {
@@ -411,25 +439,26 @@ function checkReuseAndMultiArtifact(cwd, multiArtifactPaths, catalog, findings) 
       const parsed = validateSpdxSource(ann.spdx, 'REUSE.toml', ann.line, catalog, findings);
       if (parsed) {
         validReuseAnnotations.push({ ann, parsed });
+        for (const id of parsed.licenses) multiArtifactDetectedIds.add(id);
       }
     }
   }
 
-  if (!multiArtifactPaths) return;
+  if (!multiArtifactPaths) return multiArtifactDetectedIds;
 
   for (const [rawPrefix, expectedExpr] of Object.entries(multiArtifactPaths)) {
     const prefix = normalizePrefix(rawPrefix);
     const parsed = validateSpdxSource(expectedExpr, '.doc-guard.json', null, catalog, findings);
     if (!parsed) continue;
 
-    const hasSubtreeLicense = prefixHasLicenseFile(cwd, prefix, parsed, catalog);
+    const hasSubtreeLicense = prefixHasLicenseFile(cwd, prefix, parsed, catalog, multiArtifactDetectedIds);
     const hasReuseCoverage =
       reuse.exists &&
       reuse.version === 1 &&
       validReuseAnnotations.some(
         ({ ann, parsed: annParsed }) =>
           ann.paths.some((p) => reusePatternMatchesPrefix(p, prefix)) &&
-          expressionSatisfiesTarget(new Set(annParsed.licenses), parsed),
+          expressionSatisfiesTarget(new Set(annParsed.licenses), parsed, annParsed),
       );
 
     if (!hasSubtreeLicense && !hasReuseCoverage) {
@@ -444,6 +473,7 @@ function checkReuseAndMultiArtifact(cwd, multiArtifactPaths, catalog, findings) 
       );
     }
   }
+  return multiArtifactDetectedIds;
 }
 
 const PROPRIETARY_TEXT_RX = /\bproprietary\b|\bcommercial license\b|\bno rights\s+are granted\b/i;
@@ -481,8 +511,9 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
   let identifiedIds = [];
   const licenseHeaderIds = [];
 
+  let rootHasAnd = false;
   if (licenseFile) {
-    content = readTextFileIfPresent(path.join(cwd, licenseFile)) ?? '';
+    content = readContainedTextFile(cwd, licenseFile) ?? '';
     if (isBareOrEmptyLicense(content, catalog)) {
       rootBare = true;
       findings.push(
@@ -518,6 +549,7 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
           if (parsed) {
             parsedExpressions.push({ parsed, file: licenseFile, line: idx + 1 });
             licenseHeaderIds.push(...parsed.licenses);
+            if (parsed.hasAnd) rootHasAnd = true;
           }
         }
       }
@@ -559,7 +591,7 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
 
     if (baselineIds.length > 0) {
       for (const { entry, parsed } of manifestParsedList) {
-        if (!isManifestCompatibleWithBaseline(parsed, baselineIds, allowGnuFamily, expectedParsed)) {
+        if (!isManifestCompatibleWithBaseline(parsed, baselineIds, allowGnuFamily, expectedParsed, rootHasAnd)) {
           findings.push(
             createFinding({
               ruleId: 'license/manifest-mismatch',
@@ -574,13 +606,13 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
     }
   }
 
-  checkReuseAndMultiArtifact(cwd, licenseRules.multiArtifactPaths, catalog, findings);
+  const multiArtifactIds = checkReuseAndMultiArtifact(cwd, licenseRules.multiArtifactPaths, catalog, findings);
 
   if (mode === 'open-core') {
     checkOpenCoreBoundary(cwd, config?.tier ?? 1, content, findings);
   }
 
-  if ((!licenseFile || rootBare) && parsedExpressions.length === 0) {
+  if ((!licenseFile || rootBare) && parsedExpressions.length === 0 && multiArtifactIds.size === 0) {
     return findings;
   }
 
@@ -626,15 +658,21 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
   const nonOsiIds = [];
   for (const id of effectiveIds) {
     const entry = resolveEntry(id, catalog);
-    if ((entry && entry.osi === false) || isProprietaryRefOrText(id, catalog)) {
+    if (!entry || entry.osi === false || isProprietaryRefOrText(id, catalog)) {
       nonOsiIds.push(entry ? entry.id : id);
+    }
+  }
+  for (const id of multiArtifactIds) {
+    const entry = resolveEntry(id, catalog);
+    if (!entry || (entry.osi === false && !NON_CODE_ARTIFACT_CATEGORIES.has(entry.category)) || isProprietaryRefOrText(id, catalog)) {
+      if (!nonOsiIds.includes(entry ? entry.id : id)) {
+        nonOsiIds.push(entry ? entry.id : id);
+      }
     }
   }
   if (
     licenseFile &&
     !rootBare &&
-    identifiedIds.length === 0 &&
-    licenseHeaderIds.length === 0 &&
     PROPRIETARY_TEXT_RX.test(content)
   ) {
     nonOsiIds.push('proprietary');

@@ -98,13 +98,14 @@ export function runDoctorCommand(
     loaded.config.languages.length > 0 ? loaded.config.languages : detected.languages;
 
   const { adapters, doctests } = discoverAdapters({
+    cwd,
     languages: activeLanguages,
     probeCommand,
     referencesDir,
   });
 
   const siblings = {
-    'kaira-audit': { available: Boolean(probeCommand('kaira-audit')) },
+    'kaira-audit': { available: Boolean(probeCommand('kaira-audit', cwd)) },
     'floor-guard.mjs': probeFloorGuard(cwd, env),
   };
 

@@ -19,7 +19,7 @@ import {
   runAdapters,
 } from '../adapters/runner.mjs';
 import { DEFAULT_REFERENCES_DIR } from '../profiles.mjs';
-import { BINARY_EXTENSIONS, parseCsvList, resolveGitMergeBase, runGitCommand } from '../utils.mjs';
+import { BINARY_EXTENSIONS, parseCsvList, resolveContainedPath, resolveGitMergeBase, runGitCommand } from '../utils.mjs';
 import { checkFrontmatter, checkDiataxisFolders } from '../checks/frontmatter.mjs';
 import { checkFreshness } from '../checks/freshness.mjs';
 import { checkLinks } from '../checks/links.mjs';
@@ -93,12 +93,14 @@ function getChangedFiles(cwd, baseRef, isIgnored) {
     if (!raw) continue;
     const rel = toPosixPath(raw);
     if (!rel || isIgnored(rel)) continue;
-    const abs = path.join(cwd, rel);
+    const safeAbs = resolveContainedPath(cwd, rel);
+    if (!safeAbs) continue;
     let st;
     try {
-      st = fs.lstatSync(abs);
-    } catch {
-      continue;
+      st = fs.lstatSync(safeAbs);
+    } catch (err) {
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) continue;
+      throw err;
     }
     if (!st.isSymbolicLink() && st.isFile()) {
       candidates.add(rel);
@@ -125,7 +127,8 @@ export function checkNoUtf8Bom({ cwd, targetFiles }) {
   for (const relFile of targetFiles) {
     const ext = path.extname(relFile).toLowerCase();
     if (BINARY_EXTENSIONS.has(ext)) continue;
-    const absPath = path.join(cwd, relFile);
+    const absPath = resolveContainedPath(cwd, relFile);
+    if (!absPath || !fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
     if (hasUtf8Bom(absPath)) {
       findings.push(
         createFinding({
@@ -192,10 +195,12 @@ export async function runCheckCommand(
 
   const isIgnored = loadIgnoreMatchers(cwd);
   const diffScoped = Boolean(options.base || options['changed-only']);
-  const targetFiles = diffScoped
-    ? getChangedFiles(cwd, options.base ?? null, isIgnored)
-    : walkFiles(cwd, isIgnored);
+  const unignoredTargetFiles = diffScoped
+    ? getChangedFiles(cwd, options.base ?? null, () => false)
+    : walkFiles(cwd, () => false);
+  const targetFiles = unignoredTargetFiles.filter((f) => !isIgnored(f));
 
+  const securityChecks = new Set([checkWorkflows, checkAdvisory, checkLeaks, checkCodeowners, checkAdr, checkCompliance]);
   const context = {
     cwd,
     config: effectiveConfig,
@@ -206,28 +211,40 @@ export async function runCheckCommand(
     options,
     now,
   };
+  const securityContext = {
+    ...context,
+    targetFiles: unignoredTargetFiles,
+    isIgnored: () => false,
+  };
 
   const findings = [];
   for (const checkFn of fileChecks) {
-    const result = await checkFn(context);
+    const result = await checkFn(securityChecks.has(checkFn) ? securityContext : context);
     if (Array.isArray(result)) findings.push(...result);
   }
 
   if (!options['changed-only']) {
     for (const checkFn of repoChecks) {
-      const result = await checkFn(context);
+      const result = await checkFn(securityChecks.has(checkFn) ? securityContext : context);
       if (Array.isArray(result)) findings.push(...result);
     }
   } else if (options.compliance) {
-    const result = await checkCompliance(context);
+    const result = await checkCompliance(securityContext);
     if (Array.isArray(result)) findings.push(...result);
   }
+
+  const adapterTargetFiles = [
+    ...new Set([
+      ...targetFiles,
+      ...unignoredTargetFiles.filter((f) => /^\.(?:github|forgejo)\/workflows\/[^/]+\.ya?ml$/i.test(toPosixPath(f))),
+    ]),
+  ];
 
   findings.push(
     ...runAdapters({
       cwd,
       config: effectiveConfig,
-      targetFiles,
+      targetFiles: adapterTargetFiles,
       options,
       probeCommand,
       execAdapter,

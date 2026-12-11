@@ -4,14 +4,10 @@ import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseFrontmatter } from '../parsers/frontmatter.mjs';
 import { findMissingRunbookSections, parseIsoDateUtc } from './frontmatter.mjs';
 import { checkCodeowners } from './codeowners.mjs';
-import { readTextFileIfPresent, resolveContainedPath, resolveNowUtc } from '../utils.mjs';
+import { readContainedTextFile, resolveContainedPath, resolveNowUtc } from '../utils.mjs';
 
 const MS_PER_DAY = 86_400_000;
 const PUBLIC_PLANE_MODES = new Set(['oss', 'open-core']);
-const PROHIBITED_PUBLIC_FILES = [
-  'docs/runbooks/cra-reporting.md',
-  'docs/security/threat-model.md',
-];
 
 const CRA_SCOPE_PATH = 'docs/compliance/cra-scope-and-conformity.md';
 const CRA_REPORTING_PATH = 'docs/runbooks/cra-reporting.md';
@@ -34,19 +30,42 @@ const SHA_40_RX = /^[0-9a-f]{40}$/i;
 const URI_OR_REL_RX = /^(?:[a-z][a-z0-9+.-]*:\S+|[^\s<>]+)$/i;
 const WORM_URI_RX = /^(?:https?|s3|gs|az|urn|ipfs):\S+$/i;
 const PLACEHOLDER_TOKENS = ['TO' + 'DO', 'TB' + 'D'];
-const PLACEHOLDER_RX = new RegExp(`<[^>\\n]+>|\\b(?:${PLACEHOLDER_TOKENS.join('|')})\\b`, 'i');
+const PLACEHOLDER_WORD_RX = new RegExp(`\\b(?:${PLACEHOLDER_TOKENS.join('|')})\\b`, 'i');
+
+function hasPlaceholder(text) {
+  if (PLACEHOLDER_WORD_RX.test(text)) return true;
+  let hasOpenLt = false;
+  let openNonEmpty = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '<') {
+      hasOpenLt = true;
+      openNonEmpty = false;
+    } else if (ch === '\n' || ch === '\r') {
+      hasOpenLt = false;
+      openNonEmpty = false;
+    } else if (ch === '>' && hasOpenLt && openNonEmpty) {
+      return true;
+    } else if (hasOpenLt) {
+      openNonEmpty = true;
+    }
+  }
+  return false;
+}
 
 function collectFilesInDir(cwd, relDir, isIgnored) {
-  const absDir = path.join(cwd, relDir);
-  if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
+  const absDir = resolveContainedPath(cwd, relDir);
+  if (!absDir || !fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
     return [];
   }
   const files = [];
   function visit(currentAbs, currentRel) {
     const entries = fs.readdirSync(currentAbs, { withFileTypes: true });
     for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
       const nextRel = toPosixPath(path.posix.join(currentRel, entry.name));
-      const nextAbs = path.join(currentAbs, entry.name);
+      const nextAbs = resolveContainedPath(cwd, nextRel);
+      if (!nextAbs) continue;
       if (entry.isDirectory()) {
         if (isIgnored(`${nextRel}/`) || isIgnored(nextRel)) continue;
         visit(nextAbs, nextRel);
@@ -62,34 +81,43 @@ function collectFilesInDir(cwd, relDir, isIgnored) {
 
 function checkPublicPlaneIsolation({ cwd, mode, packs, isIgnored }) {
   const findings = [];
-  const complianceFiles = collectFilesInDir(cwd, 'docs/compliance', isIgnored);
-  for (const relFile of complianceFiles) {
-    findings.push(
-      createFinding({
-        ruleId: 'compliance/plane-isolation',
-        severity: 'error',
-        message: `Internal compliance artifact "${relFile}" is prohibited on ${mode} public planes.`,
-        file: relFile,
-        line: 1,
-        remediation:
-          'Move internal compliance artifacts to a private commercial repository or add to private plane isolation.',
-      }),
-    );
-  }
-
-  for (const relFile of PROHIBITED_PUBLIC_FILES) {
-    if (isIgnored(relFile)) continue;
-    const absPath = path.join(cwd, relFile);
-    if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+  const seenPublicFiles = new Set();
+  for (const dirRel of ['docs/compliance', 'docs/runbooks', 'docs/security', 'docs/postmortems']) {
+    for (const relFile of collectFilesInDir(cwd, dirRel, isIgnored)) {
+      if (seenPublicFiles.has(relFile)) continue;
+      seenPublicFiles.add(relFile);
       findings.push(
         createFinding({
           ruleId: 'compliance/plane-isolation',
           severity: 'error',
-          message: `Internal compliance artifact "${relFile}" is prohibited on ${mode} public planes.`,
+          message: `Internal compliance or engineering artifact "${relFile}" is prohibited on ${mode} public planes.`,
           file: relFile,
           line: 1,
           remediation:
-            'Keep CRA reporting runbooks and threat models inside a private commercial repository.',
+            'Move internal compliance, runbook, security, and postmortem artifacts to a private commercial repository.',
+        }),
+      );
+    }
+  }
+
+  for (const relFile of collectFilesInDir(cwd, 'docs', isIgnored)) {
+    if (seenPublicFiles.has(relFile) || relFile.startsWith('docs/adr/') || !relFile.endsWith('.md')) {
+      continue;
+    }
+    const raw = readContainedTextFile(cwd, relFile);
+    if (raw === null) continue;
+    const fm = parseFrontmatter(raw);
+    if (fm?.data?.audience === 'internal') {
+      seenPublicFiles.add(relFile);
+      findings.push(
+        createFinding({
+          ruleId: 'compliance/plane-isolation',
+          severity: 'error',
+          message: `Internal document "${relFile}" (audience: internal) is prohibited on ${mode} public planes.`,
+          file: relFile,
+          line: 1,
+          remediation:
+            'Remove "audience: internal" content or move internal documentation to a private commercial repository.',
         }),
       );
     }
@@ -112,16 +140,8 @@ function checkPublicPlaneIsolation({ cwd, mode, packs, isIgnored }) {
   return findings;
 }
 
-function readExistingFile(cwd, relPath) {
-  const safePath = resolveContainedPath(cwd, relPath);
-  if (!safePath) {
-    return null;
-  }
-  return readTextFileIfPresent(safePath);
-}
-
 function validateCraScope(cwd, findings) {
-  const raw = readExistingFile(cwd, CRA_SCOPE_PATH);
+  const raw = readContainedTextFile(cwd, CRA_SCOPE_PATH);
   if (raw === null) {
     findings.push(
       createFinding({
@@ -186,7 +206,7 @@ function validateCraScope(cwd, findings) {
 }
 
 function validateCraReporting(cwd, findings) {
-  const raw = readExistingFile(cwd, CRA_REPORTING_PATH);
+  const raw = readContainedTextFile(cwd, CRA_REPORTING_PATH);
   if (raw === null) {
     findings.push(
       createFinding({
@@ -258,7 +278,7 @@ function validateCraReporting(cwd, findings) {
 }
 
 function validateCraThreatModel(cwd, config, nowUtc, findings) {
-  const raw = readExistingFile(cwd, CRA_THREAT_MODEL_PATH);
+  const raw = readContainedTextFile(cwd, CRA_THREAT_MODEL_PATH);
   if (raw === null) {
     findings.push(
       createFinding({
@@ -326,7 +346,7 @@ function validateCraThreatModel(cwd, config, nowUtc, findings) {
 }
 
 function validateCraAnnexVii(cwd, findings) {
-  const raw = readExistingFile(cwd, CRA_ANNEX_VII_PATH);
+  const raw = readContainedTextFile(cwd, CRA_ANNEX_VII_PATH);
   if (raw === null) {
     findings.push(
       createFinding({
@@ -395,7 +415,7 @@ function validateCraAnnexVii(cwd, findings) {
   if (
     typeof manifest.sbomUri !== 'string' ||
     !manifest.sbomUri.trim() ||
-    PLACEHOLDER_RX.test(manifest.sbomUri) ||
+    hasPlaceholder(manifest.sbomUri) ||
     !URI_OR_REL_RX.test(manifest.sbomUri.trim())
   ) {
     pushInvalid(
@@ -406,7 +426,7 @@ function validateCraAnnexVii(cwd, findings) {
 
   if (
     typeof manifest.wormRetentionUri !== 'string' ||
-    PLACEHOLDER_RX.test(manifest.wormRetentionUri) ||
+    hasPlaceholder(manifest.wormRetentionUri) ||
     !WORM_URI_RX.test(manifest.wormRetentionUri.trim())
   ) {
     pushInvalid(
@@ -788,7 +808,7 @@ function validateCraSbom(cwd, config, findings) {
     return;
   }
 
-  const raw = readExistingFile(cwd, sbomRel);
+  const raw = readContainedTextFile(cwd, sbomRel);
   if (raw === null) {
     findings.push(
       createFinding({
@@ -870,7 +890,7 @@ function validateSoc2PrTemplate(cwd, findings) {
   let prPath = null;
   let raw = null;
   for (const candidate of SOC2_PR_TEMPLATE_CANDIDATES) {
-    const content = readExistingFile(cwd, candidate);
+    const content = readContainedTextFile(cwd, candidate);
     if (content !== null) {
       prPath = candidate;
       raw = content;
@@ -921,7 +941,7 @@ function validateSoc2PrTemplate(cwd, findings) {
 
 function validateSoc2Codeowners(cwd, isIgnored, findings) {
   const codeownersRel = '.github/CODEOWNERS';
-  const raw = readExistingFile(cwd, codeownersRel);
+  const raw = readContainedTextFile(cwd, codeownersRel);
   if (raw === null) {
     findings.push(
       createFinding({
@@ -974,7 +994,7 @@ function validateSoc2Runbooks(cwd, config, nowUtc, isIgnored, findings) {
 
   const globalCadence = config?.rules?.runbookDrillCadenceDays;
   for (const relFile of runbooks) {
-    const raw = readExistingFile(cwd, relFile);
+    const raw = readContainedTextFile(cwd, relFile);
     if (raw === null) continue;
     const parsed = parseFrontmatter(raw);
     const data = parsed.data ?? {};
@@ -1048,7 +1068,7 @@ function validateSoc2Runbooks(cwd, config, nowUtc, isIgnored, findings) {
 }
 
 function validateSoc2ControlMap(cwd, findings) {
-  const raw = readExistingFile(cwd, SOC2_CONTROL_MAP_PATH);
+  const raw = readContainedTextFile(cwd, SOC2_CONTROL_MAP_PATH);
   if (raw === null) {
     findings.push(
       createFinding({

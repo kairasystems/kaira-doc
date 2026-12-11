@@ -1,24 +1,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
+import { resolveContainedPath } from '../utils.mjs';
 
-const STANDING_FILES = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']);
+const STANDING_FILES = new Set(['agents.md', 'claude.md', 'gemini.md']);
 const STANDING_MAX_LINES = 150;
 const STANDING_MAX_TOKENS = 2000;
 const SKILL_MAX_LINES = 500;
 const SKILL_MAX_TOKENS = 6000;
 
-const BIDI_CONTROL_RX = /[\u061C\u202A-\u202E\u2066-\u2069]/g;
+const BIDI_CONTROL_RX = /[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu;
 const VOLATILE_HEADING_RX = /^#{1,6}\s+(?:current\s+status|status|t[o]do|t[o]-do|roadmap|changelog)\b/i;
 const VOLATILE_TASK_RX = /^\s*[-*]\s+\[[ xX]\]\s+/;
 const VOLATILE_DATE_RX = /^(?:last\s+updated|updated)\s*:\s*\d{4}-\d{2}-\d{2}\b/i;
 
 function classifyAdvisoryFile(posixPath) {
-  const base = path.posix.basename(posixPath);
+  const lower = posixPath.toLowerCase();
+  const base = path.posix.basename(lower);
   if (STANDING_FILES.has(base)) return 'standing';
-  if (base === 'SKILL.md') return 'skill';
-  if (posixPath === '.github/copilot-instructions.md') return 'standing';
-  if (/^(?:.*\/)?rules\/[^/]+\.md$/.test(posixPath)) return 'rule';
+  if (base === 'skill.md') return 'skill';
+  if (lower === '.github/copilot-instructions.md') return 'standing';
+  if (/^(?:.*\/)?rules\/.+\.md$/.test(lower)) return 'rule';
+  if (/^(?:.*\/)?references\/.+\.md$/.test(lower)) return 'reference';
   return null;
 }
 
@@ -35,8 +38,8 @@ export function checkAdvisory({ cwd, targetFiles }) {
     const kind = classifyAdvisoryFile(posix);
     if (!kind) continue;
 
-    const absPath = path.join(cwd, posix);
-    if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
+    const absPath = resolveContainedPath(cwd, posix);
+    if (!absPath || !fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
 
     const raw = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
     const lines = raw.split('\n');

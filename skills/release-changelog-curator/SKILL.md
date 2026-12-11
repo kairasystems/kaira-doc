@@ -12,6 +12,8 @@ metadata:
 
 # Release Changelog Curator
 
+> **User-Invoked Only (`disable-model-invocation: true`):** Run this skill only on an explicit user request; if activated autonomously in a client that does not enforce `disable-model-invocation`, stop and ask for explicit user confirmation before drafting or modifying release files.
+
 Draft dual-audience changelogs and release notes from verified Git/PR history while preserving **Information Plane Isolation** and **SemVer 2.0.0** discipline.
 
 ## When to Use (Positive Triggers)

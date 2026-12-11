@@ -12,6 +12,8 @@ metadata:
 
 # ADR Architect
 
+> **User-Invoked Only (`disable-model-invocation: true`):** Run this skill only on an explicit user request; if activated autonomously in a client that does not enforce `disable-model-invocation`, stop and ask for explicit user confirmation before reading or modifying files.
+
 Manage the **Archiving ADR Lifecycle** deterministically via `doc-guard adr`, preserving immutable compliance provenance while keeping active developer and AI context clean.
 
 ## When to Use (Positive Triggers)

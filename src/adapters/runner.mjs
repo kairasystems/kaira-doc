@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OperationalError, createFinding, toPosixPath } from '../findings.mjs';
+import { resolveContainedPath, resolveSafeExecutable } from '../utils.mjs';
 import {
   DEFAULT_REFERENCES_DIR,
   detectLanguages,
@@ -28,27 +29,26 @@ const OPENAPI_CANDIDATES = [
   'docs/openapi.json',
 ];
 
-/** Default cross-platform PATH command probe using where (win32) or which (POSIX). */
-export function defaultProbeCommand(command) {
-  const finder = process.platform === 'win32' ? 'where' : 'which';
-  try {
-    execFileSync(finder, [command], { stdio: ['ignore', 'pipe', 'ignore'] });
-    return true;
-  } catch (err) {
-    if (err && typeof err.status === 'number') {
-      return false;
-    }
-    throw new OperationalError(
-      `Failed to probe command "${command}" via ${finder}: ${err?.message ?? String(err)}`,
-    );
-  }
+/** Default cross-platform PATH command probe excluding repository cwd to prevent local hijacking. */
+export function defaultProbeCommand(command, cwd = process.cwd()) {
+  return Boolean(resolveSafeExecutable(command, cwd));
 }
 
-/** Execute an external adapter binary with shell disabled and non-throwing exit capture. */
-export function defaultExecAdapter(binary, args, { cwd, timeoutMs = 30000 } = {}) {
+/** Execute an external adapter binary from safe PATH with shell disabled and non-throwing exit capture. */
+export function defaultExecAdapter(binary, args, { cwd = process.cwd(), timeoutMs = 30000 } = {}) {
+  const safeBinary = resolveSafeExecutable(binary, cwd);
+  if (!safeBinary) {
+    return {
+      exitCode: 127,
+      stdout: '',
+      stderr: `Executable "${binary}" not found on safe PATH outside repository root.`,
+      spawnError: `ENOENT: ${binary}`,
+    };
+  }
   try {
-    const stdout = execFileSync(binary, args, {
+    const stdout = execFileSync(safeBinary, args, {
       cwd,
+      env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
       encoding: 'utf8',
       timeout: timeoutMs,
       shell: false,
@@ -82,6 +82,7 @@ export function defaultExecAdapter(binary, args, { cwd, timeoutMs = 30000 } = {}
 
 /** Discover optional external adapters and native doctest runners from SSoT profiles. */
 export function discoverAdapters({
+  cwd = process.cwd(),
   languages = [],
   probeCommand = defaultProbeCommand,
   referencesDir = DEFAULT_REFERENCES_DIR,
@@ -89,7 +90,7 @@ export function discoverAdapters({
   const profiles = loadLanguageProfiles(referencesDir);
   const adapters = OPTIONAL_ADAPTERS.map((name) => ({
     name,
-    available: Boolean(probeCommand(name)),
+    available: Boolean(probeCommand(name, cwd)),
   }));
 
   const doctests = [];
@@ -105,7 +106,7 @@ export function discoverAdapters({
         language: lang,
         command,
         binary,
-        available: Boolean(probeCommand(binary)),
+        available: Boolean(probeCommand(binary, cwd)),
       });
     }
   }
@@ -272,13 +273,15 @@ function normalizeOasdiff(result, specFile) {
 }
 
 function findOpenApiSpec(cwd, targetFiles, changedOnly = false) {
-  const fromTargets = targetFiles.find((f) =>
-    /(?:^|\/)openapi\.(?:ya?ml|json)$/i.test(toPosixPath(f)),
-  );
+  const fromTargets = targetFiles.find((f) => {
+    const posix = toPosixPath(f);
+    return /(?:^|\/)openapi\.(?:ya?ml|json)$/i.test(posix) && Boolean(resolveContainedPath(cwd, posix));
+  });
   if (fromTargets) return toPosixPath(fromTargets);
   if (changedOnly) return null;
   for (const candidate of OPENAPI_CANDIDATES) {
-    if (fs.existsSync(path.join(cwd, candidate))) {
+    const safeCandidate = resolveContainedPath(cwd, candidate);
+    if (safeCandidate && fs.existsSync(safeCandidate) && fs.statSync(safeCandidate).isFile()) {
       return candidate;
     }
   }
@@ -338,11 +341,21 @@ const ADAPTER_SPECS = {
 };
 
 function runSingleOptionalAdapter(scope) {
-  const { adapter, cwd, execAdapter } = scope;
+  const { adapter, cwd, execAdapter, isRequired = false, changedOnly = false } = scope;
   const spec = ADAPTER_SPECS[adapter];
   if (!spec) return [];
 
   if (!spec.hasScope(scope)) {
+    if (isRequired && !changedOnly && (adapter === 'actionlint' || adapter === 'zizmor')) {
+      return [
+        createFinding({
+          ruleId: 'adapter/required-missing',
+          severity: 'error',
+          message: `Required external adapter "${adapter}" found no workflow files to validate.`,
+          remediation: 'Add workflow files under .github/workflows or .forgejo/workflows, or remove the adapter from --require / .doc-guard.json.',
+        }),
+      ];
+    }
     return [
       createFinding({
         ruleId: `adapter/${adapter}`,
@@ -410,7 +423,7 @@ export function runAdapters({
   const changedOnly = Boolean(options['changed-only']);
   const mdFiles = targetFiles.filter((f) => /\.(?:md|mdx)$/i.test(f));
   const workflowFiles = targetFiles.filter((f) =>
-    /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(toPosixPath(f)),
+    /^\.(?:github|forgejo)\/workflows\/[^/]+\.ya?ml$/i.test(toPosixPath(f)),
   );
   const openApiSpec = findOpenApiSpec(cwd, targetFiles, changedOnly);
   const knownAdapterSet = new Set(OPTIONAL_ADAPTERS);
@@ -428,7 +441,7 @@ export function runAdapters({
       );
       continue;
     }
-    if (!probeCommand(req)) {
+    if (!probeCommand(req, cwd)) {
       findings.push(
         createFinding({
           ruleId: 'adapter/required-missing',
@@ -441,7 +454,7 @@ export function runAdapters({
   }
 
   for (const adapter of OPTIONAL_ADAPTERS) {
-    const available = Boolean(probeCommand(adapter));
+    const available = Boolean(probeCommand(adapter, cwd));
     if (!available) {
       if (!requiredSet.has(adapter)) {
         findings.push(
@@ -464,6 +477,8 @@ export function runAdapters({
         workflowFiles,
         openApiSpec,
         baseRef: options.base ?? null,
+        isRequired: requiredSet.has(adapter),
+        changedOnly,
         execAdapter,
       }),
     );
@@ -523,7 +538,7 @@ export function runAdapters({
 
     const langRequired =
       requiredSet.has('doctest') || requiredDoctestLangs.has(lang);
-    if ((changedOnly || doctestsDisabled) && !langRequired) {
+    if (changedOnly || doctestsDisabled) {
       findings.push(
         createFinding({
           ruleId: `adapter/doctest-${lang}`,
@@ -540,7 +555,7 @@ export function runAdapters({
     let anyAvailableForLang = false;
     for (const cmd of profile.doctestCmd) {
       const { binary, args } = parseCommandString(cmd);
-      const available = Boolean(probeCommand(binary));
+      const available = Boolean(probeCommand(binary, cwd));
       if (!available) {
         findings.push(
           createFinding({
