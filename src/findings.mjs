@@ -154,7 +154,7 @@ function formatSarif(findings, version) {
 }
 
 /** Serialize findings into text, json, or SARIF 2.1.0 format. */
-export function formatFindings(findings, { format = 'text', version = '0.2.0' } = {}) {
+export function formatFindings(findings, { format = 'text', version = '0.2.2' } = {}) {
   if (!VALID_FORMATS.has(format)) {
     throw new OperationalError(`Unsupported format: ${format}. Expected text, json, or sarif.`);
   }

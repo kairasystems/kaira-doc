@@ -151,7 +151,7 @@ export async function runCheckCommand(
   {
     cwd,
     stdout,
-    version = '0.2.1',
+    version = '0.2.2',
     now,
     probeCommand = defaultProbeCommand,
     execAdapter = defaultExecAdapter,

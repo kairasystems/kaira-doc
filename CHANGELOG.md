@@ -6,10 +6,20 @@ The format is based on Keep a Changelog 1.1.0, and this project adheres to Seman
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-11
+
 ### Added
 - Optional `rules.stalePatterns` check (`leaks/stale-pattern`, warning) in `src/checks/leaks.mjs` for outdated product names and hardcoded volatile versions.
 - Optional `rules.adrRequiredKeys` check (`adr/ssot-key-missing`, warning) in `src/checks/adr.mjs` detecting Accepted ADRs whose required keys are missing from SSoT JSON files.
 - Untracked repository hygiene check (`src/checks/hygiene.mjs`, `hygiene/unignored-artifact`, warning) flagging unignored root `.zip` archives, `.sqlite`/`.db` files, and local `.gemini/`/`stitch-pack/`/`.impeccable/` folders.
+- `--no-doctests` CLI flag (`src/cli.mjs`, `src/adapters/runner.mjs`) preventing untrusted repository doctest/build binary execution on demand.
+- Security audit & POSIX containment regression suite (`test/security-audit-fixes.test.mjs`).
+
+### Security
+- Remediated all 33 `run-1` security-audit leads across containment, parsing, CI workflow hygiene, advisory scanning, governance, and licensing.
+- Enforced universal symlink/realpath containment (`resolveContainedPath`, `assertContainedRealpath`) with POSIX `ENOTDIR`, `ENAMETOOLONG`, and NUL-byte (`\0`) guards across checks, commands, `compile-codeowners.mjs`, and `export-skills.mjs`.
+- Replaced superlinear regexes with linear-time scanners across `codeowners`, `workflows`, `brand`, `leaks`, `compliance`, `frontmatter`, `links`, `madr`, and XML `manifests`.
+- Hardened workflow YAML parsing (`on:[...]`, inline `with:{...}`, multiline `${{ }}`, plain/quoted `run:`/`script:` scalars), Forgejo parity, `CODEOWNERS` `/**/` + live file lock probes, `.docguardignore` bypass protection on security gates, ADR immutability, public-plane `audience: internal` isolation, SPDX `AND`/`OR` parity, and Windows/POSIX `resolveSafeExecutable` checks.
 
 ## [0.2.1] - 2026-12-11
 
