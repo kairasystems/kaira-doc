@@ -13,7 +13,7 @@ node --test
 ## CLI Commands (`doc-guard`)
 
 - `doc-guard init [--mode oss|commercial|open-core] [--tier 1|2|3]` — detect languages from `references/lang-*.md` and write `.doc-guard.json`.
-- `doc-guard check [--format text|json|sarif] [--base <ref>] [--changed-only] [--strict-freshness] [--compliance cra,soc2]` — run deterministic Tier × Mode, Diátaxis, freshness, link, ADR, advisory, `CODEOWNERS`, workflow, leak, and opt-in compliance checks.
+- `doc-guard check [--format text|json|sarif] [--base <ref>] [--changed-only] [--strict-freshness] [--compliance cra,soc2]` — run deterministic Tier × Mode, Diátaxis, freshness, link, ADR, advisory, `CODEOWNERS`, workflow, leak, license, brand contract (`brand/forbidden-hex`, `brand/rounded-corners`), and opt-in compliance checks.
 - `doc-guard adr <new|supersede|index>` — maintain MADR 4.x records in `docs/adr/`, immutable archives in `docs/adr/superseded/`, and `docs/adr/README.md`.
 - `doc-guard doctor` — inspect Node runtime, config, language profiles, optional adapters (`markdownlint-cli2`, `vale`, `lychee`, `zizmor`, `actionlint`, `oasdiff`), and sibling tools (`kaira-audit`, `floor-guard.mjs`).
 

@@ -17,7 +17,7 @@ flowchart LR
 
 1. **Zero-Dependency `doc-guard` Engine (`src/`):**
    - **Commands (`src/commands/`):** `init` (language auto-detection + `.doc-guard.json`), `doctor` (runtime, adapters, sibling probes), `check` (`text|json|sarif`, `--base <ref>`, `--changed-only`, `--strict-freshness`, `--compliance`), and `adr` (`new|supersede|index`).
-   - **Checks (`src/checks/`):** UTF-8 BOM check, Tier × Mode matrix, YAML frontmatter & Diátaxis purity, diff-scoped freshness ratchet, relative link/anchor verification, MADR archiving ADR invariants, advisory file hygiene, `.github/CODEOWNERS` + `.github/areas.yaml` parity, GitHub Actions supply-chain hygiene, `bannedTerms` leak gate, deterministic license governance (`src/checks/license.mjs`), and opt-in EU CRA / SOC 2 packs.
+   - **Checks (`src/checks/`):** UTF-8 BOM check, Tier × Mode matrix, YAML frontmatter & Diátaxis purity, diff-scoped freshness ratchet, relative link/anchor verification, MADR archiving ADR invariants, advisory file hygiene, `.github/CODEOWNERS` + `.github/areas.yaml` parity, GitHub Actions supply-chain hygiene, `bannedTerms` leak gate, deterministic license governance (`src/checks/license.mjs`), brand token contract (`src/checks/brand.mjs`), and opt-in EU CRA / SOC 2 packs.
    - **Adapters (`src/adapters/runner.mjs`):** Optional external adapter discovery (`markdownlint-cli2`, `vale`, `lychee`, `zizmor`, `actionlint`, `oasdiff`) plus native `doctest_cmd` execution from `references/lang-*.md`.
    - **CI & Forge Parity (`.github/`, `.forgejo/`):** Hardened SHA-pinned workflows, structured YAML issue forms, and PR checklists mirrored across GitHub and Forgejo.
 2. **Progressive-Disclosure Skills & Multi-Client Export (`skills/`, `scripts/export-skills.mjs`):**

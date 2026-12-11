@@ -1,7 +1,7 @@
 ---
 diataxis: reference
 owner: "@mikaodell"
-last_reviewed: "2026-12-09"
+last_reviewed: "2026-12-11"
 audience: public
 review_cadence_days: 90
 ---
@@ -62,6 +62,9 @@ Invocation: `node bin/doc-guard.mjs <command> [options]` (or `doc-guard <command
 | `rules.license.requireNotice` | `boolean` | — | Require `NOTICE` file validation. |
 | `rules.license.manifestParity` | `boolean` | — | Enforce license parity across package manifests. |
 | `rules.license.multiArtifactPaths` | `Record<string, string>` | — | Map directory prefixes (such as `ee/`) to SPDX expressions. |
+| `rules.brand.forbiddenHex` | `string[]` | `[]` | Off-palette hex colors flagged by `brand/forbidden-hex`. |
+| `rules.brand.forbidRoundedRx` | `boolean` | `false` | Flag non-zero `rx` attributes in `.svg` files (`brand/rounded-corners`). |
+| `rules.brand.includeExtensions` | `string[]` | `[".svg", ".md", ".html", ".css"]` | File extensions scanned by `brand/*` checks. |
 | `rules.sbomPath` / `rules.compliance.sbomPath` | `string` | — | Override path to CycloneDX/SPDX SBOM for `cra` checks. |
 
 ## `.docguardignore`
@@ -83,5 +86,6 @@ Line-oriented gitignore-style exclusions (relative paths, `#` comments, director
 | `workflows/*` | [src/checks/workflows.mjs](../../src/checks/workflows.mjs) | Full 40-char SHA action pins, least-privilege permissions, `pull_request_target` and expression injection safety. |
 | `leaks/*` | [src/checks/leaks.mjs](../../src/checks/leaks.mjs) | `bannedTerms`, local user home paths, and internal hostname/ticket leaks on public planes. |
 | `license/*` | [src/checks/license.mjs](../../src/checks/license.mjs) | Root `LICENSE` fingerprinting, SPDX AST validation, manifest parity, `REUSE.toml`, and open-core boundaries. |
+| `brand/*` | [src/checks/brand.mjs](../../src/checks/brand.mjs) | ADR-0001 brand token enforcement (`brand/forbidden-hex`, `brand/rounded-corners`). |
 | `compliance/*` | [src/checks/compliance.mjs](../../src/checks/compliance.mjs) | Opt-in EU CRA (SBOM, Annex VII, 24h/72h/14d reporting) and SOC 2 Type II control checks. |
 | `adapter/*` | [src/adapters/runner.mjs](../../src/adapters/runner.mjs) | Optional external linters (`markdownlint-cli2`, `vale`, `lychee`, `zizmor`, `actionlint`, `oasdiff`) and language doctests. |
