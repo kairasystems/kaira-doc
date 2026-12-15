@@ -7,9 +7,11 @@ import {
   OperationalError,
 } from './findings.mjs';
 import { runInitCommand } from './commands/init.mjs';
-import { runDoctorCommand } from './commands/doctor.mjs';
+import { getCapabilitiesPayload, runDoctorCommand } from './commands/doctor.mjs';
 import { runCheckCommand } from './commands/check.mjs';
 import { runAdrCommand } from './commands/adr.mjs';
+import { runSyncCommand } from './commands/sync.mjs';
+import { runTemplateCommand } from './commands/template.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_JSON_PATH = path.resolve(__dirname, '../package.json');
@@ -26,6 +28,10 @@ const VALUE_FLAGS = new Set([
   'date',
   'status',
   'supersedes',
+  'out',
+  'exclude-rules',
+  'baseline',
+  'target',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
@@ -33,6 +39,13 @@ const BOOLEAN_FLAGS = new Set([
   'changed-only',
   'strict-freshness',
   'no-doctests',
+  'quiet-skipped',
+  'local-bins',
+  'update-baseline',
+  'capabilities',
+  'llms',
+  'check',
+  'scaffold',
   'help',
   'version',
 ]);
@@ -63,19 +76,36 @@ export function getHelpText() {
     '  init      Scaffold .doc-guard.json with explicit mode, tier, and languages',
     '  doctor    Report Node runtime, config status, optional adapters, and sibling tools',
     '  adr       Manage Archiving ADRs (new, supersede, index)',
+    '  sync      Compile or verify deterministic AI-ready projections (--llms, --check)',
+    '  template  List or add curated documentation/governance templates (list, add <id>)',
     '',
     'Options:',
-    '  --format <text|json|sarif>   Output format (default: text)',
+    '  --format <text|json|sarif|markdown|github>  Output format (default: text)',
+    '  --out <path>                 Write formatted output to a file inside repo root',
     '  --base <ref>                 Diff base ref for changed-file scoping',
     '  --changed-only               Skip repo-wide checks when --base is set',
     '  --no-doctests                Skip native language doctest command execution',
+    '  --local-bins                 Allow trusted node_modules/.bin and .venv/bin adapters',
+    '  --quiet-skipped              Collapse skipped optional adapter lines in text output',
     '  --strict-freshness           Fail on any stale document across the repository',
     '  --require <tool,...>         Fail closed if an optional adapter is missing',
-    '  --compliance <pack,...>      Override enabled compliance packs (cra,soc2)',
+    '  --exclude-rules <rule,...>   Exclude exact rule IDs or namespace/* prefixes',
+    '  --baseline <path>            Downgrade matching kaira/v1 fingerprints to notes',
+    '  --update-baseline            Write current active findings into baseline file',
+    '  --compliance <pack,...>      Override enabled compliance packs (cra,soc2,osps)',
     '  --mode <oss|commercial|open-core>  Repository mode for init',
     '  --tier <1|2|3>               Maturity tier for init',
     '  --languages <lang,...>       Comma-separated languages for init',
-    '  --force                      Overwrite existing .doc-guard.json in init',
+    '  --scaffold                   Scaffold missing Tier-gated starter files during init',
+    '  --force                      Overwrite existing files in init/template',
+    '  --target <path>              Override destination path for template add',
+    '  --llms                       Generate or check /llms.txt in sync',
+    '  --check                      Verify sync output without writing (exit 1 on drift)',
+    '  --deciders <list>            ADR deciders metadata for adr new/supersede',
+    '  --date <YYYY-MM-DD>          ADR date override for adr new/supersede',
+    '  --status <status>            ADR initial status for adr new',
+    '  --supersedes <id>            ADR ID superseded by adr new',
+    '  --capabilities               Print kaira-spoke/v1 capability JSON and exit 0',
     '  -h, --help                   Show this help text',
     '  -v, --version                Show CLI version',
   ].join('\n');
@@ -147,6 +177,10 @@ export async function runCli(argv, deps = {}) {
       stdout(`${version}\n`);
       return EXIT_CLEAN;
     }
+    if (options.capabilities) {
+      stdout(`${JSON.stringify(getCapabilitiesPayload(version), null, 2)}\n`);
+      return EXIT_CLEAN;
+    }
     if (options.help || !command) {
       stdout(`${getHelpText()}\n`);
       return command || options.help ? EXIT_CLEAN : EXIT_ERROR;
@@ -179,6 +213,7 @@ export async function runCli(argv, deps = {}) {
         cwd,
         env,
         stdout,
+        version,
         probeCommand: deps.probeCommand,
         referencesDir: deps.referencesDir,
       });
@@ -189,6 +224,21 @@ export async function runCli(argv, deps = {}) {
         cwd,
         stdout,
         now: deps.now,
+      });
+    }
+
+    if (command === 'sync') {
+      return runSyncCommand(options, {
+        cwd,
+        stdout,
+      });
+    }
+
+    if (command === 'template') {
+      return runTemplateCommand(rest, options, {
+        cwd,
+        stdout,
+        templatesDir: deps.templatesDir,
       });
     }
 

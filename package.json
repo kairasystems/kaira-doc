@@ -1,8 +1,7 @@
 {
-  "name": "kaira-doc",
-  "version": "0.2.2",
+  "name": "@kairasystems/kaira-doc",
+  "version": "0.3.0",
   "license": "MIT",
-  "private": true,
   "type": "module",
   "description": "Deterministic documentation, lifecycle record, governance, and compliance verification suite with progressive-disclosure skills.",
   "author": {
@@ -20,9 +19,23 @@
   "bin": {
     "doc-guard": "./bin/doc-guard.mjs"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "references/",
+    "templates/",
+    "skills/",
+    "scripts/",
+    "assets/",
+    "plugin.json",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node --test",
     "doc-guard": "node ./bin/doc-guard.mjs",
+    "sync:llms": "node ./bin/doc-guard.mjs sync --llms",
     "export:skills": "node ./scripts/export-skills.mjs",
     "validate:plugin": "agy plugin validate --strict --json ."
   }

@@ -1,0 +1,39 @@
+# @kairasystems/kaira-doc
+
+> Deterministic documentation, lifecycle record, governance, and compliance verification suite with progressive-disclosure skills.
+
+## Core
+
+- [Kaira Doc (`@kairasystems/kaira-doc`)](README.md)
+- [Kaira Doc Architecture](ARCHITECTURE.md)
+- [Domain Glossary](GLOSSARY.md)
+- [Constraints](CONSTRAINTS.md)
+- [Contributing to Kaira Doc](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
+
+## Tutorials
+
+- [Tutorial: Getting Started with `doc-guard`](docs/tutorials/getting-started.md)
+
+## How-To Guides
+
+- [How to Configure `kaira-doc` for GitHub and Forgejo](docs/how-to/github-and-forgejo-setup.md)
+
+## Reference
+
+- [CLI & Configuration Reference](docs/reference/cli-and-config.md)
+
+## Explanation
+
+- [Architecture & Governance Rationale](docs/explanation/architecture-and-governance.md)
+
+## Architecture Decision Records
+
+- [ADR-0001: Deterministic `doc-guard` CLI Architecture & Check Surface](docs/adr/0001-doc-guard-cli-architecture.md)
+- [ADR-0003: Lifecycle Record Schemas, Archiving ADRs & Template Contracts](docs/adr/0003-lifecycle-records-and-template-contracts.md)
+- [ADR-0004: EU CRA / SOC 2 Compliance Packs, 7-Language Profiles & Sibling Seams](docs/adr/0004-compliance-packs-and-language-seams.md)
+- [ADR-0005: Windows-Safe CODEOWNERS areas.yaml Path](docs/adr/0005-windows-safe-codeowners-areas-yaml-path.md)
+- [ADR-0006: Deterministic License Governance Check Engine](docs/adr/0006-license-governance-engine.md)
+- [ADR-0007: Seven-Skill Topology and Licensing](docs/adr/0007-seven-skill-topology-and-licensing.md)
+- [ADR-0008: Kaira Ecosystem Unification, Living-Truth Verification, and GitHub Distribution](docs/adr/0008-kaira-ecosystem-unification-living-truth-verification-and-github-distribution.md)

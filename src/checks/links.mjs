@@ -109,7 +109,7 @@ function stripInlineCodeSpans(line) {
   return result;
 }
 
-function iterateNonCodeLines(markdownText) {
+export function iterateNonCodeLines(markdownText) {
   const normalized = String(markdownText).replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
   const parsed = parseFrontmatter(normalized);
@@ -235,7 +235,19 @@ function scanInlineLinks(line) {
       i = linkStart + 1;
       continue;
     }
-    const closeParen = line.indexOf(')', j + 2);
+    let closeParen = -1;
+    let parenDepth = 0;
+    for (let k = j + 2; k < line.length; k++) {
+      if (line[k] === '(') {
+        parenDepth++;
+      } else if (line[k] === ')') {
+        if (parenDepth === 0) {
+          closeParen = k;
+          break;
+        }
+        parenDepth--;
+      }
+    }
     if (closeParen === -1) {
       break;
     }
@@ -250,12 +262,94 @@ function scanInlineLinks(line) {
   return results;
 }
 
-/** Extract Markdown inline links while ignoring fenced code blocks and inline code spans. */
+const REF_DEF_RX = /^\s{0,3}\[([^\]]+)\]:\s*(\S+)/;
+const HTML_TAG_ATTRS = new Map([
+  ['a', new Set(['href'])],
+  ['img', new Set(['src', 'srcset'])],
+  ['source', new Set(['srcset'])],
+]);
+
+function scanHtmlLinks(line) {
+  const results = [];
+  let i = 0;
+  while (i < line.length) {
+    const open = line.indexOf('<', i);
+    if (open === -1) break;
+    let p = open + 1;
+    let tagEnd = -1;
+    let quote = '';
+    while (p < line.length) {
+      const ch = line[p];
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        tagEnd = p;
+        break;
+      }
+      p++;
+    }
+    if (tagEnd === -1) break;
+    const tagBody = line.slice(open + 1, tagEnd);
+    const nameMatch = tagBody.match(/^([A-Za-z][A-Za-z0-9]*)(?=[\s/>]|$)/);
+    if (nameMatch) {
+      const allowedAttrs = HTML_TAG_ATTRS.get(nameMatch[1].toLowerCase());
+      if (allowedAttrs) {
+        let k = nameMatch[1].length;
+        while (k < tagBody.length) {
+          while (k < tagBody.length && /[\s/]/.test(tagBody[k])) k++;
+          const attrStart = k;
+          while (k < tagBody.length && /[A-Za-z0-9_:-]/.test(tagBody[k])) k++;
+          const attrName = tagBody.slice(attrStart, k).toLowerCase();
+          if (!attrName) {
+            k++;
+            continue;
+          }
+          while (k < tagBody.length && /\s/.test(tagBody[k])) k++;
+          if (tagBody[k] !== '=') continue;
+          k++;
+          while (k < tagBody.length && /\s/.test(tagBody[k])) k++;
+          const q = tagBody[k];
+          if (q !== '"' && q !== "'") continue;
+          const valStart = k + 1;
+          const valEnd = tagBody.indexOf(q, valStart);
+          if (valEnd === -1) break;
+          const rawAttr = tagBody.slice(valStart, valEnd).trim();
+          k = valEnd + 1;
+          if (!rawAttr || !allowedAttrs.has(attrName)) continue;
+          if (attrName === 'srcset') {
+            for (const part of rawAttr.split(',')) {
+              const candidate = part.trim().split(/\s+/)[0];
+              if (candidate) {
+                results.push({ target: candidate, column: open + 1 });
+              }
+            }
+          } else {
+            results.push({ target: rawAttr, column: open + 1 });
+          }
+        }
+      }
+    }
+    i = tagEnd + 1;
+  }
+  return results;
+}
+
+/** Extract Markdown inline links, reference definitions, and HTML href/src/srcset links. */
 export function extractMarkdownLinks(markdownText) {
   const links = [];
 
   for (const { lineNumber, text } of iterateNonCodeLines(markdownText)) {
     const cleanedLine = stripInlineCodeSpans(text);
+    const refDef = cleanedLine.match(REF_DEF_RX);
+    if (refDef) {
+      const target = cleanLinkTarget(refDef[2]);
+      if (target) {
+        links.push({ target, line: lineNumber, column: 1 });
+      }
+      continue;
+    }
     for (const match of scanInlineLinks(cleanedLine)) {
       const target = cleanLinkTarget(match.rawTarget);
       if (!target) continue;
@@ -263,6 +357,13 @@ export function extractMarkdownLinks(markdownText) {
         target,
         line: lineNumber,
         column: match.index + 1,
+      });
+    }
+    for (const htmlLink of scanHtmlLinks(cleanedLine)) {
+      links.push({
+        target: htmlLink.target,
+        line: lineNumber,
+        column: htmlLink.column,
       });
     }
   }

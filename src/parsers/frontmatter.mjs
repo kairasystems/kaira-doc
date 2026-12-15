@@ -90,7 +90,7 @@ function parseInlineArray(raw) {
  * Parse lightweight YAML frontmatter at the top of a Markdown document.
  * Never throws; returns structured diagnostics and 1-based line mappings.
  */
-export function parseFrontmatter(markdownText) {
+export function parseFrontmatter(markdownText, { allowNestedMaps = false } = {}) {
   const normalized = String(markdownText).replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
 
@@ -157,6 +157,30 @@ export function parseFrontmatter(markdownText) {
     }
 
     if (/^\s+/.test(rawLine)) {
+      if (allowNestedMaps && activeListKey) {
+        const nestedKv = rawLine.match(/^\s+([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+        if (nestedKv) {
+          const subKey = nestedKv[1];
+          if (subKey === '__proto__' || subKey === 'constructor' || subKey === 'prototype') {
+            return {
+              hasFrontmatter: true,
+              data: null,
+              error: `Forbidden prototype key "${subKey}" in frontmatter at line ${lineNumber}.`,
+              body: lines.slice(endIdx + 1).join('\n'),
+              startLine: 1,
+              endLine: endIdx + 1,
+              keyLines,
+            };
+          }
+          if (Array.isArray(data[activeListKey]) && data[activeListKey].length === 0) {
+            data[activeListKey] = {};
+          }
+          if (data[activeListKey] && typeof data[activeListKey] === 'object' && !Array.isArray(data[activeListKey])) {
+            data[activeListKey][subKey] = parseScalar(nestedKv[2]);
+            continue;
+          }
+        }
+      }
       return {
         hasFrontmatter: true,
         data: null,

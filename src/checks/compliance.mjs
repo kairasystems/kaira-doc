@@ -4,6 +4,7 @@ import { createFinding, toPosixPath } from '../findings.mjs';
 import { parseFrontmatter } from '../parsers/frontmatter.mjs';
 import { findMissingRunbookSections, parseIsoDateUtc } from './frontmatter.mjs';
 import { checkCodeowners } from './codeowners.mjs';
+import { loadOrgInheritedFiles } from './matrix.mjs';
 import { readContainedTextFile, resolveContainedPath, resolveNowUtc } from '../utils.mjs';
 
 const MS_PER_DAY = 86_400_000;
@@ -17,7 +18,11 @@ const SOC2_CONTROL_MAP_PATH = 'docs/compliance/soc2-control-map.md';
 const SOC2_PR_TEMPLATE_CANDIDATES = [
   '.github/PULL_REQUEST_TEMPLATE.md',
   '.github/pull_request_template.md',
+  '.forgejo/PULL_REQUEST_TEMPLATE.md',
+  '.forgejo/pull_request_template.md',
 ];
+const PRIVATE_ONLY_PACKS = new Set(['cra', 'soc2']);
+const ZERO_SHA_RX = /^0{40}$/;
 const CODEOWNERS_LOCK_RULES = new Set([
   'codeowners/missing-lock',
   'codeowners/lock-overridden',
@@ -123,16 +128,17 @@ function checkPublicPlaneIsolation({ cwd, mode, packs, isIgnored }) {
     }
   }
 
-  if (packs.length > 0) {
+  const disallowedPacks = packs.filter((p) => PRIVATE_ONLY_PACKS.has(p));
+  if (disallowedPacks.length > 0) {
     findings.push(
       createFinding({
         ruleId: 'compliance/plane-isolation',
         severity: 'error',
-        message: `Compliance pack(s) [${packs.join(', ')}] require mode "commercial" on a private plane (current mode: "${mode}").`,
+        message: `Compliance pack(s) [${disallowedPacks.join(', ')}] require mode "commercial" on a private plane (current mode: "${mode}").`,
         file: '.doc-guard.json',
         line: 1,
         remediation:
-          'Disable compliance packs on public OSS/open-core repositories or run compliance checks in a private commercial repository.',
+          'Disable private compliance packs (cra/soc2) on public OSS/open-core repositories or run them in a private commercial repository.',
       }),
     );
   }
@@ -405,10 +411,14 @@ function validateCraAnnexVii(cwd, findings) {
     );
   };
 
-  if (typeof manifest.releaseCommitSha !== 'string' || !SHA_40_RX.test(manifest.releaseCommitSha)) {
+  if (
+    typeof manifest.releaseCommitSha !== 'string' ||
+    !SHA_40_RX.test(manifest.releaseCommitSha) ||
+    ZERO_SHA_RX.test(manifest.releaseCommitSha)
+  ) {
     pushInvalid(
-      'Annex VII manifest requires a 40-character hexadecimal "releaseCommitSha".',
-      'Set "releaseCommitSha" to the full 40-char release Git commit SHA.',
+      'Annex VII manifest requires a non-zero 40-character hexadecimal "releaseCommitSha".',
+      'Set "releaseCommitSha" to the real 40-char release Git commit SHA (not 0000...0000).',
     );
   }
 
@@ -1126,13 +1136,139 @@ function runSoc2Pack({ cwd, config, nowUtc, isIgnored }) {
   return findings;
 }
 
-/** Validate opt-in EU CRA and SOC 2 Type II compliance packs and enforce public plane isolation. */
-export function checkCompliance({ cwd, config, now, isIgnored = () => false }) {
+function hasNonEmptyFile(cwd, relPaths) {
+  for (const rel of relPaths) {
+    const raw = readContainedTextFile(cwd, rel);
+    if (raw !== null && raw.trim().length > 0) {
+      return rel;
+    }
+  }
+  return null;
+}
+
+function hasAnyWorkflow(cwd) {
+  for (const dirRel of ['.github/workflows', '.forgejo/workflows']) {
+    const absDir = resolveContainedPath(cwd, dirRel);
+    if (!absDir || !fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) continue;
+    const entries = fs.readdirSync(absDir, { withFileTypes: true });
+    if (entries.some((e) => e.isFile() && /\.ya?ml$/i.test(e.name))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function runOspsPack({ cwd, config, options = {} }) {
+  const findings = [];
+  const tier = config?.tier ?? 1;
+  const { inherited, lockError, lockRel } = loadOrgInheritedFiles(cwd, config);
+  if (lockError && options?.['changed-only']) {
+    findings.push(
+      createFinding({
+        ruleId: 'matrix/invalid-org-health-lock',
+        severity: 'error',
+        message: lockError,
+        file: lockRel,
+        line: 1,
+        remediation: 'Fix or remove the malformed org-health lock JSON file.',
+      }),
+    );
+  }
+
+  if (!inherited.has('SECURITY.md')) {
+    const secRaw = readContainedTextFile(cwd, 'SECURITY.md');
+    if (secRaw === null || secRaw.trim().length === 0) {
+      findings.push(
+        createFinding({
+          ruleId: 'compliance/osps-security-policy',
+          severity: 'error',
+          message: 'OSPS Baseline requires a non-empty SECURITY.md vulnerability reporting policy.',
+          file: 'SECURITY.md',
+          line: 1,
+          remediation: 'Add SECURITY.md with private vulnerability reporting instructions.',
+        }),
+      );
+    }
+  }
+
+  if (!hasNonEmptyFile(cwd, ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'COPYING'])) {
+    findings.push(
+      createFinding({
+        ruleId: 'compliance/osps-license',
+        severity: 'error',
+        message: 'OSPS Baseline requires a root LICENSE file.',
+        file: 'LICENSE',
+        line: 1,
+        remediation: 'Add a full OSI-approved LICENSE file at the repository root.',
+      }),
+    );
+  }
+
+  const missingGov = [];
+  if (!hasNonEmptyFile(cwd, ['README.md'])) missingGov.push('README.md');
+  if (!inherited.has('CONTRIBUTING.md') && !hasNonEmptyFile(cwd, ['CONTRIBUTING.md'])) {
+    missingGov.push('CONTRIBUTING.md');
+  }
+  if (!hasNonEmptyFile(cwd, ['CHANGELOG.md'])) missingGov.push('CHANGELOG.md');
+  if (missingGov.length > 0) {
+    findings.push(
+      createFinding({
+        ruleId: 'compliance/osps-governance-docs',
+        severity: 'error',
+        message: `OSPS Baseline missing required documentation: ${missingGov.join(', ')}.`,
+        file: missingGov[0],
+        line: 1,
+        remediation: `Add ${missingGov.join(', ')} (or declare org-inherited files via rules.orgHealth.inherited).`,
+      }),
+    );
+  }
+
+  if (!hasAnyWorkflow(cwd)) {
+    findings.push(
+      createFinding({
+        ruleId: 'compliance/osps-ci-hygiene',
+        severity: 'error',
+        message: 'OSPS Baseline requires automated CI workflows under .github/workflows/ or .forgejo/workflows/.',
+        file: '.github/workflows',
+        line: 1,
+        remediation: 'Add a SHA-pinned least-privilege CI workflow under .github/workflows/.',
+      }),
+    );
+  }
+
+  const hasDepUpdates = hasNonEmptyFile(cwd, [
+    '.github/dependabot.yml',
+    '.github/dependabot.yaml',
+    'renovate.json',
+    '.github/renovate.json',
+  ]);
+  if (!hasDepUpdates) {
+    findings.push(
+      createFinding({
+        ruleId: 'compliance/osps-dependency-updates',
+        severity: tier >= 2 ? 'error' : 'warning',
+        message: 'OSPS Baseline recommends automated dependency updates (.github/dependabot.yml or renovate.json).',
+        file: '.github/dependabot.yml',
+        line: 1,
+        remediation: 'Add .github/dependabot.yml (including weekly github-actions updates) or renovate.json.',
+      }),
+    );
+  }
+
+  return findings;
+}
+
+/** Validate opt-in EU CRA, SOC 2 Type II, and OpenSSF OSPS Baseline compliance packs. */
+export function checkCompliance({ cwd, config, now, options = {}, isIgnored = () => false }) {
   const mode = config?.mode ?? 'oss';
   const packs = Array.isArray(config?.compliance) ? config.compliance : [];
 
   if (PUBLIC_PLANE_MODES.has(mode)) {
-    return checkPublicPlaneIsolation({ cwd, mode, packs, isIgnored });
+    const findings = checkPublicPlaneIsolation({ cwd, mode, packs, isIgnored });
+    if (packs.includes('osps')) {
+      findings.push(...runOspsPack({ cwd, config, options }));
+    }
+    return findings;
   }
 
   if (packs.length === 0) {
@@ -1147,6 +1283,9 @@ export function checkCompliance({ cwd, config, now, isIgnored = () => false }) {
   }
   if (packs.includes('soc2')) {
     findings.push(...runSoc2Pack({ cwd, config, nowUtc, isIgnored }));
+  }
+  if (packs.includes('osps')) {
+    findings.push(...runOspsPack({ cwd, config, options }));
   }
 
   return findings;

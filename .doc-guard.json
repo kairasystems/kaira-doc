@@ -2,13 +2,35 @@
   "mode": "oss",
   "tier": 2,
   "languages": [
-    "typescript"
+    "javascript"
   ],
   "compliance": [],
   "require": [],
   "rules": {
     "license": {
       "expected": "MIT"
+    },
+    "brand": {
+      "forbiddenHex": [
+        "#38BDF8",
+        "#00ff9d",
+        "#22d3ee",
+        "#a78bfa",
+        "#10B981"
+      ],
+      "forbidRoundedRx": true,
+      "includeExtensions": [
+        ".svg",
+        ".html",
+        ".css"
+      ]
+    },
+    "cliReflection": {
+      "enabled": true,
+      "command": "bin/doc-guard.mjs",
+      "docFiles": [
+        "docs/reference/cli-and-config.md"
+      ]
     }
   },
   "bannedTerms": []

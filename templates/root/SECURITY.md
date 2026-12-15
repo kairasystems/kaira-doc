@@ -13,7 +13,7 @@ Send encrypted or private reports to:
 
 | Version | Supported |
 |---|---|
-| `0.1.x` | Yes |
+| `<major>.<minor>.x` | Yes |
 
 ## Coordinated Disclosure
 

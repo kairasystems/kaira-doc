@@ -1,0 +1,88 @@
+name: "Kaira Doc (doc-guard)"
+description: "Zero-dependency deterministic documentation, ADR, license, and GitHub governance verification with SARIF 2.1.0, inline annotations, and Step Summary."
+branding:
+  icon: "book-open"
+  color: "blue"
+
+inputs:
+  base:
+    description: "Optional git base ref for diff-scoped freshness and ADR immutability checks"
+    required: false
+    default: ""
+  changed-only:
+    description: "Skip repo-wide checks when base is set (true|false)"
+    required: false
+    default: "false"
+  strict-freshness:
+    description: "Fail on any stale document across the repository (true|false)"
+    required: false
+    default: "false"
+  compliance:
+    description: "Comma-separated compliance packs (cra,soc2,osps)"
+    required: false
+    default: ""
+  require:
+    description: "Comma-separated required optional adapters"
+    required: false
+    default: ""
+  no-doctests:
+    description: "Skip native doctest command execution (default true for untrusted PR safety)"
+    required: false
+    default: "true"
+  sarif-file:
+    description: "Optional relative path to write SARIF 2.1.0 output"
+    required: false
+    default: ""
+  step-summary:
+    description: "Append Markdown summary table to GITHUB_STEP_SUMMARY (true|false)"
+    required: false
+    default: "true"
+  annotations:
+    description: "Emit GitHub inline workflow annotations (true|false)"
+    required: false
+    default: "true"
+  node-version:
+    description: "Node.js version (>=20)"
+    required: false
+    default: "20"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Run doc-guard
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_CHANGED_ONLY: ${{ inputs.changed-only }}
+        INPUT_STRICT_FRESHNESS: ${{ inputs.strict-freshness }}
+        INPUT_COMPLIANCE: ${{ inputs.compliance }}
+        INPUT_REQUIRE: ${{ inputs.require }}
+        INPUT_NO_DOCTESTS: ${{ inputs.no-doctests }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_STEP_SUMMARY: ${{ inputs.step-summary }}
+        INPUT_ANNOTATIONS: ${{ inputs.annotations }}
+      run: |
+        ARGS=(check --quiet-skipped)
+        if [ -n "$INPUT_BASE" ]; then ARGS+=(--base "$INPUT_BASE"); fi
+        if [ "$INPUT_CHANGED_ONLY" = "true" ]; then ARGS+=(--changed-only); fi
+        if [ "$INPUT_STRICT_FRESHNESS" = "true" ]; then ARGS+=(--strict-freshness); fi
+        if [ -n "$INPUT_COMPLIANCE" ]; then ARGS+=(--compliance "$INPUT_COMPLIANCE"); fi
+        if [ -n "$INPUT_REQUIRE" ]; then ARGS+=(--require "$INPUT_REQUIRE"); fi
+        if [ "$INPUT_NO_DOCTESTS" = "true" ]; then ARGS+=(--no-doctests); fi
+
+        RESULTS_JSON="${RUNNER_TEMP:-/tmp}/kaira-doc-results.json"
+        EXIT_CODE=0
+        node "$ACTION_PATH/bin/doc-guard.mjs" "${ARGS[@]}" --format json > "$RESULTS_JSON" || EXIT_CODE=$?
+
+        if [ "$EXIT_CODE" -eq 2 ] || [ ! -s "$RESULTS_JSON" ]; then
+          exit "$EXIT_CODE"
+        fi
+
+        node "$ACTION_PATH/scripts/render-action-outputs.mjs" "$RESULTS_JSON"
+        exit "$EXIT_CODE"

@@ -30,7 +30,10 @@
         "mit no attribution",
         "to deal in the software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the software"
       ],
-      "placeholders": ["[year]", "[copyright holders]"],
+      "placeholders": [
+        "[year]",
+        "[copyright holders]"
+      ],
       "templateFile": "MIT-0.txt",
       "spdxUrl": "https://spdx.org/licenses/MIT-0.html"
     },
@@ -46,7 +49,12 @@
       "fingerprints": [
         "the above copyright notice and this permission notice shall be included in all copies or substantial portions of the software"
       ],
-      "placeholders": ["[yyyy]", "[fullname]", "<year>", "<copyright holders>"],
+      "placeholders": [
+        "[yyyy]",
+        "[fullname]",
+        "<year>",
+        "<copyright holders>"
+      ],
       "templateFile": "MIT.txt",
       "spdxUrl": "https://spdx.org/licenses/MIT.html"
     },
@@ -62,7 +70,10 @@
       "fingerprints": [
         "permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted."
       ],
-      "placeholders": ["[yyyy]", "[fullname]"],
+      "placeholders": [
+        "[yyyy]",
+        "[fullname]"
+      ],
       "templateFile": "0BSD.txt",
       "spdxUrl": "https://spdx.org/licenses/0BSD.html"
     },
@@ -76,9 +87,13 @@
       "codeSuitable": true,
       "highRisk": false,
       "fingerprints": [
-        "permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies."
+        "permission to use, copy, modify, and/or distribute this software for any purpose with or without fee",
+        "provided that the above copyright notice and this permission notice appear in all copies"
       ],
-      "placeholders": ["[yyyy]", "[fullname]"],
+      "placeholders": [
+        "[yyyy]",
+        "[fullname]"
+      ],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/ISC.html"
     },
@@ -95,7 +110,10 @@
         "apache license",
         "version 2.0, january 2004"
       ],
-      "placeholders": ["[yyyy]", "[name of copyright owner]"],
+      "placeholders": [
+        "[yyyy]",
+        "[name of copyright owner]"
+      ],
       "templateFile": "Apache-2.0.txt",
       "spdxUrl": "https://spdx.org/licenses/Apache-2.0.html"
     },
@@ -111,7 +129,10 @@
       "fingerprints": [
         "all advertising materials mentioning features or use of this software must display the following acknowledgement"
       ],
-      "placeholders": ["<year>", "<owner>"],
+      "placeholders": [
+        "<year>",
+        "<owner>"
+      ],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/BSD-4-Clause.html"
     },
@@ -128,7 +149,12 @@
         "redistributions of source code must retain the above copyright notice",
         "neither the name of"
       ],
-      "placeholders": ["[yyyy]", "[fullname]", "<year>", "<owner>"],
+      "placeholders": [
+        "[yyyy]",
+        "[fullname]",
+        "<year>",
+        "<owner>"
+      ],
       "templateFile": "BSD-3-Clause.txt",
       "spdxUrl": "https://spdx.org/licenses/BSD-3-Clause.html"
     },
@@ -145,7 +171,12 @@
         "redistributions of source code must retain the above copyright notice",
         "redistributions in binary form must reproduce the above copyright notice"
       ],
-      "placeholders": ["[yyyy]", "[fullname]", "<year>", "<owner>"],
+      "placeholders": [
+        "[yyyy]",
+        "[fullname]",
+        "<year>",
+        "<owner>"
+      ],
       "templateFile": "BSD-2-Clause.txt",
       "spdxUrl": "https://spdx.org/licenses/BSD-2-Clause.html"
     },
@@ -175,9 +206,13 @@
       "codeSuitable": true,
       "highRisk": false,
       "fingerprints": [
-        "this software is provided 'as-is', without any express or implied warranty"
+        "this software is provided 'as-is', without any express or implied warranty",
+        "origin of this software must not be misrepresented"
       ],
-      "placeholders": ["<year>", "<copyright holders>"],
+      "placeholders": [
+        "<year>",
+        "<copyright holders>"
+      ],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Zlib.html"
     },
@@ -190,7 +225,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["blue oak model license"],
+      "fingerprints": [
+        "blue oak model license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/BlueOak-1.0.0.html"
@@ -204,7 +241,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["universal permissive license"],
+      "fingerprints": [
+        "universal permissive license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/UPL-1.0.html"
@@ -218,7 +257,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["postgresql license"],
+      "fingerprints": [
+        "postgresql license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PostgreSQL.html"
@@ -232,7 +273,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["python software foundation license version 2"],
+      "fingerprints": [
+        "python software foundation license version 2"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PSF-2.0.html"
@@ -246,7 +289,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "psf license agreement for python",
+        "python software foundation"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Python-2.0.1.html"
@@ -260,7 +306,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["university of illinois/ncsa open source license"],
+      "fingerprints": [
+        "university of illinois/ncsa open source license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/NCSA.html"
@@ -274,7 +322,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "permission to use, copy, modify, and distribute this software for any purpose with or without fee is hereby granted",
+        "except as contained in this notice, the name of a copyright holder shall not be used in advertising"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/curl.html"
@@ -288,7 +339,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["mulan permissive software license, version 2"],
+      "fingerprints": [
+        "mulan permissive software license, version 2"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/MulanPSL-2.0.html"
@@ -303,7 +356,7 @@
       "codeSuitable": true,
       "highRisk": false,
       "fingerprints": [
-        "this is free and unencumbered software released into the public domain."
+        "this is free and unencumbered software released into the public domain"
       ],
       "placeholders": [],
       "templateFile": null,
@@ -318,7 +371,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["microsoft public license (ms-pl)"],
+      "fingerprints": [
+        "microsoft public license (ms-pl)"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/MS-PL.html"
@@ -332,7 +387,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["unicode license v3"],
+      "fingerprints": [
+        "unicode license v3"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Unicode-3.0.html"
@@ -346,7 +403,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["zope public license (zpl) version 2.1"],
+      "fingerprints": [
+        "zope public license (zpl) version 2.1"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/ZPL-2.1.html"
@@ -360,7 +419,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["the php license, version 3.01"],
+      "fingerprints": [
+        "the php license, version 3.01"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PHP-3.01.html"
@@ -374,7 +435,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "world wide web consortium",
+        "permission to copy, modify, and distribute this work"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/W3C-20150513.html"
@@ -388,7 +452,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "community specification license 1.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Community-Spec-1.0.html"
@@ -402,7 +468,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "you may make and give away verbatim copies of the source form of the software without restriction",
+        "you may distribute the software in object code or executable form"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Ruby.html"
@@ -432,7 +501,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["common development and distribution license (cddl) version 1.0"],
+      "fingerprints": [
+        "common development and distribution license",
+        "version 1.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CDDL-1.0.html"
@@ -446,7 +518,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["common development and distribution license (cddl) version 1.1"],
+      "fingerprints": [
+        "common development and distribution license (cddl) version 1.1"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CDDL-1.1.html"
@@ -460,7 +534,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["microsoft reciprocal license (ms-rl)"],
+      "fingerprints": [
+        "microsoft reciprocal license (ms-rl)"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/MS-RL.html"
@@ -470,12 +546,15 @@
       "name": "GNU Lesser General Public License v2.1 only",
       "osi": true,
       "category": "osi-weak-copyleft",
-      "deprecatedAliases": ["LGPL-2.1"],
+      "deprecatedAliases": [
+        "LGPL-2.1"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
       "fingerprints": [
-        "gnu lesser general public license version 2.1, february 1999"
+        "gnu lesser general public license",
+        "version 2.1, february 1999"
       ],
       "placeholders": [],
       "templateFile": null,
@@ -486,11 +565,17 @@
       "name": "GNU Lesser General Public License v2.1 or later",
       "osi": true,
       "category": "osi-weak-copyleft",
-      "deprecatedAliases": ["LGPL-2.1+"],
+      "deprecatedAliases": [
+        "LGPL-2.1+"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "gnu lesser general public license",
+        "version 2.1, february 1999",
+        "any later version"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/LGPL-2.1-or-later.html"
@@ -500,11 +585,16 @@
       "name": "GNU Lesser General Public License v3.0 only",
       "osi": true,
       "category": "osi-weak-copyleft",
-      "deprecatedAliases": ["LGPL-3.0"],
+      "deprecatedAliases": [
+        "LGPL-3.0"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "gnu lesser general public license",
+        "this version of the gnu lesser general public license incorporates the terms and conditions of version 3"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/LGPL-3.0-only.html"
@@ -514,7 +604,9 @@
       "name": "GNU Lesser General Public License v3.0 or later",
       "osi": true,
       "category": "osi-weak-copyleft",
-      "deprecatedAliases": ["LGPL-3.0+"],
+      "deprecatedAliases": [
+        "LGPL-3.0+"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
@@ -534,7 +626,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["eclipse public license - v 2.0"],
+      "fingerprints": [
+        "eclipse public license - v 2.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/EPL-2.0.html"
@@ -548,7 +642,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["the artistic license 2.0"],
+      "fingerprints": [
+        "artistic license 2.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Artistic-2.0.html"
@@ -562,7 +658,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "licence libre du québec – permissive",
+        "version 1.1"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/LiLiQ-P-1.1.html"
@@ -576,7 +675,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "licence libre du québec – réciprocité (liliq-r)",
+        "version 1.1"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/LiLiQ-R-1.1.html"
@@ -590,7 +692,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "licence libre du québec – réciprocité forte",
+        "version 1.1"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/LiLiQ-R+-1.1.html"
@@ -604,7 +709,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "the latex project public license",
+        "version 1.3c"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/LPPL-1.3c.html"
@@ -614,12 +722,15 @@
       "name": "GNU General Public License v2.0 only",
       "osi": true,
       "category": "osi-strong-copyleft",
-      "deprecatedAliases": ["GPL-2.0"],
+      "deprecatedAliases": [
+        "GPL-2.0"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
       "fingerprints": [
-        "gnu general public license version 2, june 1991"
+        "gnu general public license",
+        "version 2, june 1991"
       ],
       "placeholders": [],
       "templateFile": null,
@@ -630,11 +741,17 @@
       "name": "GNU General Public License v2.0 or later",
       "osi": true,
       "category": "osi-strong-copyleft",
-      "deprecatedAliases": ["GPL-2.0+"],
+      "deprecatedAliases": [
+        "GPL-2.0+"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "gnu general public license",
+        "version 2, june 1991",
+        "any later version"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/GPL-2.0-or-later.html"
@@ -644,11 +761,16 @@
       "name": "GNU General Public License v3.0 only",
       "osi": true,
       "category": "osi-strong-copyleft",
-      "deprecatedAliases": ["GPL-3.0"],
+      "deprecatedAliases": [
+        "GPL-3.0"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "gnu general public license",
+        "version 3, 29 june 2007"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/GPL-3.0-only.html"
@@ -658,7 +780,9 @@
       "name": "GNU General Public License v3.0 or later",
       "osi": true,
       "category": "osi-strong-copyleft",
-      "deprecatedAliases": ["GPL-3.0+"],
+      "deprecatedAliases": [
+        "GPL-3.0+"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
@@ -678,7 +802,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "cecill free software license agreement",
+        "version 2.1"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CECILL-2.1.html"
@@ -692,7 +819,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "redistribution of the software in any form must be accompanied by information on how to obtain complete source code for the"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Sleepycat.html"
@@ -706,7 +835,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "apple public source license",
+        "version 2.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/APSL-2.0.html"
@@ -720,7 +852,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "common public attribution license version 1.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CPAL-1.0.html"
@@ -746,7 +880,9 @@
       "name": "GNU Affero General Public License v3.0 only",
       "osi": true,
       "category": "osi-network-copyleft",
-      "deprecatedAliases": ["AGPL-3.0"],
+      "deprecatedAliases": [
+        "AGPL-3.0"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
@@ -762,11 +898,15 @@
       "name": "GNU Affero General Public License v3.0 or later",
       "osi": true,
       "category": "osi-network-copyleft",
-      "deprecatedAliases": ["AGPL-3.0+"],
+      "deprecatedAliases": [
+        "AGPL-3.0+"
+      ],
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "spdx-license-identifier: agpl-3.0-or-later"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/AGPL-3.0-or-later.html"
@@ -797,7 +937,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["open software license v. 3.0"],
+      "fingerprints": [
+        "open software license v. 3.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/OSL-3.0.html"
@@ -811,7 +953,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["cryptographic autonomy license"],
+      "fingerprints": [
+        "cryptographic autonomy license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CAL-1.0.html"
@@ -852,7 +996,11 @@
         "functional source license",
         "alv2 future license"
       ],
-      "placeholders": ["<YEAR>", "<COPYRIGHT_HOLDER>", "<PERMITTED_PURPOSE>"],
+      "placeholders": [
+        "<YEAR>",
+        "<COPYRIGHT_HOLDER>",
+        "<PERMITTED_PURPOSE>"
+      ],
       "templateFile": "FSL-1.1-ALv2.txt",
       "spdxUrl": "https://spdx.org/licenses/FSL-1.1-ALv2.html"
     },
@@ -869,7 +1017,11 @@
         "functional source license",
         "mit future license"
       ],
-      "placeholders": ["<YEAR>", "<COPYRIGHT_HOLDER>", "<PERMITTED_PURPOSE>"],
+      "placeholders": [
+        "<YEAR>",
+        "<COPYRIGHT_HOLDER>",
+        "<PERMITTED_PURPOSE>"
+      ],
       "templateFile": "FSL-1.1-MIT.txt",
       "spdxUrl": "https://spdx.org/licenses/FSL-1.1-MIT.html"
     },
@@ -930,7 +1082,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["redis source available license"],
+      "fingerprints": [
+        "redis source available license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/RSALv2.html"
@@ -944,7 +1098,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["polyform noncommercial license 1.0.0"],
+      "fingerprints": [
+        "polyform noncommercial license 1.0.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PolyForm-Noncommercial-1.0.0.html"
@@ -958,7 +1114,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["polyform free trial license 1.0.0"],
+      "fingerprints": [
+        "polyform free trial license 1.0.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PolyForm-Free-Trial-1.0.0.html"
@@ -972,7 +1130,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["polyform internal use license 1.0.0"],
+      "fingerprints": [
+        "polyform internal use license 1.0.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PolyForm-Internal-Use-1.0.0.html"
@@ -986,7 +1146,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["polyform small business license 1.0.0"],
+      "fingerprints": [
+        "polyform small business license 1.0.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PolyForm-Small-Business-1.0.0.html"
@@ -1000,7 +1162,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["polyform perimeter license 1.0.0"],
+      "fingerprints": [
+        "polyform perimeter license 1.0.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PolyForm-Perimeter-1.0.0.html"
@@ -1014,7 +1178,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["polyform shield license 1.0.0"],
+      "fingerprints": [
+        "polyform shield license 1.0.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PolyForm-Shield-1.0.0.html"
@@ -1028,7 +1194,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["parity public license 7.0.0"],
+      "fingerprints": [
+        "parity public license 7.0.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Parity-7.0.0.html"
@@ -1074,7 +1242,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["do what the fuck you want to public license"],
+      "fingerprints": [
+        "do what the fuck you want to public license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/WTFPL.html"
@@ -1088,7 +1258,9 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["may you do good and not evil"],
+      "fingerprints": [
+        "may you do good and not evil"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/blessing.html"
@@ -1102,7 +1274,10 @@
       "requiresNotice": false,
       "codeSuitable": true,
       "highRisk": false,
-      "fingerprints": ["no military"],
+      "fingerprints": [
+        "not for military use",
+        "redistribution and use in source and binary forms"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/BSD-3-Clause-No-Military-License.html"
@@ -1164,7 +1339,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["creative commons attribution-noncommercial 4.0 international"],
+      "fingerprints": [
+        "creative commons attribution-noncommercial 4.0 international"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CC-BY-NC-4.0.html"
@@ -1178,7 +1355,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["creative commons attribution-noderivatives 4.0 international"],
+      "fingerprints": [
+        "creative commons attribution-noderivatives 4.0 international"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CC-BY-ND-4.0.html"
@@ -1192,7 +1371,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "creative commons attribution-noncommercial-sharealike 4.0 international"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CC-BY-NC-SA-4.0.html"
@@ -1206,7 +1387,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "creative commons attribution-noncommercial-noderivatives 4.0 international"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CC-BY-NC-ND-4.0.html"
@@ -1216,11 +1399,15 @@
       "name": "GNU Free Documentation License v1.3 or later",
       "osi": false,
       "category": "content",
-      "deprecatedAliases": ["GFDL-1.3"],
+      "deprecatedAliases": [
+        "GFDL-1.3"
+      ],
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["gnu free documentation license"],
+      "fingerprints": [
+        "gnu free documentation license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/GFDL-1.3-or-later.html"
@@ -1234,7 +1421,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["open data commons open database license"],
+      "fingerprints": [
+        "open data commons open database license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/ODbL-1.0.html"
@@ -1248,7 +1437,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["open data commons attribution license"],
+      "fingerprints": [
+        "open data commons attribution license"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/ODC-By-1.0.html"
@@ -1262,7 +1453,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "odc public domain dedication and licence (pddl)"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/PDDL-1.0.html"
@@ -1276,7 +1469,10 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "community data license agreement",
+        "permissive, version 2.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CDLA-Permissive-2.0.html"
@@ -1290,7 +1486,10 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "community data license agreement",
+        "sharing, version 1.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CDLA-Sharing-1.0.html"
@@ -1304,7 +1503,10 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "open government licence for public sector information",
+        "version 3.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/OGL-UK-3.0.html"
@@ -1318,7 +1520,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "norwegian licence for open government data (nlod) 2.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/NLOD-2.0.html"
@@ -1332,7 +1536,11 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "data licence germany",
+        "attribution",
+        "version 2.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/DL-DE-BY-2.0.html"
@@ -1346,7 +1554,11 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "licence ouverte",
+        "version 2.0",
+        "etalab"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/etalab-2.0.html"
@@ -1363,7 +1575,9 @@
       "fingerprints": [
         "sil open font license version 1.1"
       ],
-      "placeholders": ["<Copyright>"],
+      "placeholders": [
+        "<Copyright>"
+      ],
       "templateFile": "OFL-1.1.txt",
       "spdxUrl": "https://spdx.org/licenses/OFL-1.1.html"
     },
@@ -1376,7 +1590,10 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "sil open font license version 1.1",
+        "with reserved font name"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/OFL-1.1-RFN.html"
@@ -1390,7 +1607,10 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "sil open font license version 1.1",
+        "with no reserved font name"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/OFL-1.1-no-RFN.html"
@@ -1404,7 +1624,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "ipa font license agreement v1.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/IPA.html"
@@ -1418,7 +1640,10 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "ubuntu font licence",
+        "version 1.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/Ubuntu-font-1.0.html"
@@ -1432,7 +1657,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["cern open hardware licence version 2 - strongly reciprocal"],
+      "fingerprints": [
+        "cern open hardware licence version 2 - strongly reciprocal"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CERN-OHL-S-2.0.html"
@@ -1446,7 +1673,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["cern open hardware licence version 2 - weakly reciprocal"],
+      "fingerprints": [
+        "cern open hardware licence version 2 - weakly reciprocal"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CERN-OHL-W-2.0.html"
@@ -1460,7 +1689,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["cern open hardware licence version 2 - permissive"],
+      "fingerprints": [
+        "cern open hardware licence version 2 - permissive"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/CERN-OHL-P-2.0.html"
@@ -1474,7 +1705,10 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": [],
+      "fingerprints": [
+        "tapr open hardware license",
+        "version 1.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/TAPR-OHL-1.0.html"
@@ -1504,7 +1738,10 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["openmdw", "1.0"],
+      "fingerprints": [
+        "openmdw",
+        "1.0"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/OpenMDW-1.0.html"
@@ -1518,7 +1755,9 @@
       "requiresNotice": false,
       "codeSuitable": false,
       "highRisk": false,
-      "fingerprints": ["openrail-m"],
+      "fingerprints": [
+        "openrail-m"
+      ],
       "placeholders": [],
       "templateFile": null,
       "spdxUrl": "https://spdx.org/licenses/OpenRAIL-M.html"

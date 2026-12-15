@@ -1,6 +1,6 @@
 # Constraints
 
-Last reviewed: 2026-12-09 by @owner
+Last reviewed: 2026-12-15 by @owner
 
 ## Floor (always enforced, no setup required)
 - No new suppression comments: `@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`, `eslint-disable`, `biome-ignore`, `# noqa`, `# type: ignore`
@@ -21,7 +21,7 @@ Last reviewed: 2026-12-09 by @owner
 ## Measured, not yet enforced (Ratchets)
 | Metric | Today | Direction |
 |---|---|---|
-| Test files | 10 | must not fall |
+| Test files | 15 | must not fall |
 
 ## Exceptions
 | ID | Rule | Path | Reason | Owner | Expires |

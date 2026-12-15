@@ -5,9 +5,11 @@ import { matchGlobLinear, resolveContainedPath } from './utils.mjs';
 
 export const VALID_MODES = ['oss', 'commercial', 'open-core'];
 export const VALID_TIERS = [1, 2, 3];
-export const VALID_COMPLIANCE_PACKS = ['cra', 'soc2'];
+export const VALID_COMPLIANCE_PACKS = ['cra', 'soc2', 'osps'];
 export const CONFIG_FILENAME = '.doc-guard.json';
+export const KAIRA_CONFIG_FILENAME = '.kaira.json';
 export const IGNORE_FILENAME = '.docguardignore';
+export const KAIRA_IGNORE_FILENAME = '.kaira/ignore';
 export const CONSTRAINTS_FILENAME = 'CONSTRAINTS.md';
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -142,6 +144,60 @@ function validateDriftAndHygieneRules(rules) {
   }
 }
 
+function validateEcosystemRules(rules) {
+  if (rules.orgHealth !== undefined) {
+    if (!isPlainObject(rules.orgHealth)) {
+      throw new ConfigError('Config field "rules.orgHealth" must be a plain object.');
+    }
+    if (rules.orgHealth.enabled !== undefined && typeof rules.orgHealth.enabled !== 'boolean') {
+      throw new ConfigError('Config field "rules.orgHealth.enabled" must be a boolean.');
+    }
+    if (
+      rules.orgHealth.lockFile !== undefined &&
+      (typeof rules.orgHealth.lockFile !== 'string' || !rules.orgHealth.lockFile.trim())
+    ) {
+      throw new ConfigError('Config field "rules.orgHealth.lockFile" must be a non-empty string.');
+    }
+    if (rules.orgHealth.inherited !== undefined) {
+      assertStringArray(rules.orgHealth.inherited, 'rules.orgHealth.inherited');
+    }
+  }
+  if (rules.cliReflection !== undefined) {
+    if (!isPlainObject(rules.cliReflection)) {
+      throw new ConfigError('Config field "rules.cliReflection" must be a plain object.');
+    }
+    if (rules.cliReflection.enabled !== undefined && typeof rules.cliReflection.enabled !== 'boolean') {
+      throw new ConfigError('Config field "rules.cliReflection.enabled" must be a boolean.');
+    }
+    if (
+      rules.cliReflection.command !== undefined &&
+      (typeof rules.cliReflection.command !== 'string' || !rules.cliReflection.command.trim())
+    ) {
+      throw new ConfigError('Config field "rules.cliReflection.command" must be a non-empty string.');
+    }
+    if (rules.cliReflection.docFiles !== undefined) {
+      assertStringArray(rules.cliReflection.docFiles, 'rules.cliReflection.docFiles');
+    }
+  }
+  for (const field of ['manifestVersionParity', 'ghostRefs']) {
+    const val = rules[field];
+    if (val !== undefined && typeof val !== 'boolean' && val !== 'strict') {
+      throw new ConfigError(`Config field "rules.${field}" must be a boolean or "strict".`);
+    }
+  }
+  for (const field of ['diataxisPurity', 'nonInferability', 'readmeTrust']) {
+    if (rules[field] !== undefined && typeof rules[field] !== 'boolean') {
+      throw new ConfigError(`Config field "rules.${field}" must be a boolean.`);
+    }
+  }
+  if (
+    rules.baselinePath !== undefined &&
+    (typeof rules.baselinePath !== 'string' || !rules.baselinePath.trim())
+  ) {
+    throw new ConfigError('Config field "rules.baselinePath" must be a non-empty string.');
+  }
+}
+
 /** Validate and merge raw configuration with DEFAULT_CONFIG. */
 export function validateConfig(raw) {
   if (!isPlainObject(raw)) {
@@ -194,6 +250,7 @@ export function validateConfig(raw) {
   validateLicenseRules(merged.rules.license);
   validateBrandRules(merged.rules.brand);
   validateDriftAndHygieneRules(merged.rules);
+  validateEcosystemRules(merged.rules);
 
   return {
     mode: merged.mode,
@@ -206,12 +263,11 @@ export function validateConfig(raw) {
   };
 }
 
-/** Load and validate .doc-guard.json from cwd, falling back to DEFAULT_CONFIG if absent. */
-export function loadConfig(cwd) {
-  const configPath = resolveContainedPath(cwd, CONFIG_FILENAME);
+function readJsonConfigFile(cwd, filename) {
+  const configPath = resolveContainedPath(cwd, filename);
   if (!configPath) {
     throw new ConfigError(
-      `Refusing to read ${CONFIG_FILENAME} through symbolic link or outside repository root.`,
+      `Refusing to read ${filename} through symbolic link or outside repository root.`,
     );
   }
   let stat;
@@ -219,16 +275,12 @@ export function loadConfig(cwd) {
     stat = fs.lstatSync(configPath);
   } catch (err) {
     if (err && err.code === 'ENOENT') {
-      return {
-        exists: false,
-        path: configPath,
-        config: validateConfig({}),
-      };
+      return { found: false, path: configPath, data: null };
     }
     throw err;
   }
   if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new ConfigError(`Refusing non-regular or symlinked ${CONFIG_FILENAME}.`);
+    throw new ConfigError(`Refusing non-regular or symlinked ${filename}.`);
   }
 
   const rawText = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
@@ -236,13 +288,46 @@ export function loadConfig(cwd) {
   try {
     parsed = JSON.parse(rawText);
   } catch (err) {
-    throw new ConfigError(`Malformed ${CONFIG_FILENAME}: ${err.message}`);
+    throw new ConfigError(`Malformed ${filename}: ${err.message}`);
+  }
+  return { found: true, path: configPath, data: parsed };
+}
+
+/** Load and validate .doc-guard.json (or .kaira.json#doc fallback) from cwd. */
+export function loadConfig(cwd) {
+  const standalone = readJsonConfigFile(cwd, CONFIG_FILENAME);
+  if (standalone.found) {
+    return {
+      exists: true,
+      path: standalone.path,
+      source: CONFIG_FILENAME,
+      config: validateConfig(standalone.data),
+    };
+  }
+
+  const unified = readJsonConfigFile(cwd, KAIRA_CONFIG_FILENAME);
+  if (unified.found) {
+    if (!isPlainObject(unified.data)) {
+      throw new ConfigError('Invalid .kaira.json: top-level value must be a JSON object.');
+    }
+    if (unified.data.doc !== undefined) {
+      if (!isPlainObject(unified.data.doc)) {
+        throw new ConfigError('Invalid .kaira.json: "doc" section must be a JSON object.');
+      }
+      return {
+        exists: true,
+        path: unified.path,
+        source: KAIRA_CONFIG_FILENAME,
+        config: validateConfig(unified.data.doc),
+      };
+    }
   }
 
   return {
-    exists: true,
-    path: configPath,
-    config: validateConfig(parsed),
+    exists: false,
+    path: standalone.path,
+    source: null,
+    config: validateConfig({}),
   };
 }
 
@@ -265,23 +350,22 @@ function createIgnoreMatcher(pattern) {
   return (rel) => matchGlobLinear(core, rel);
 }
 
-/** Load .docguardignore patterns and return a relative-path predicate. */
-export function loadIgnoreMatchers(cwd) {
-  const ignorePath = resolveContainedPath(cwd, IGNORE_FILENAME);
+function readIgnoreMatchersFromFile(cwd, filename) {
+  const ignorePath = resolveContainedPath(cwd, filename);
   if (!ignorePath) {
-    return () => false;
+    return [];
   }
   let st;
   try {
     st = fs.lstatSync(ignorePath);
   } catch (err) {
-    if (err && err.code === 'ENOENT') {
-      return () => false;
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+      return [];
     }
     throw err;
   }
   if (st.isSymbolicLink() || !st.isFile()) {
-    return () => false;
+    return [];
   }
 
   const lines = fs.readFileSync(ignorePath, 'utf8').split(/\r?\n/);
@@ -293,6 +377,18 @@ export function loadIgnoreMatchers(cwd) {
     }
     matchers.push(createIgnoreMatcher(trimmed));
   }
+  return matchers;
+}
+
+/** Load .docguardignore and .kaira/ignore patterns and return a relative-path predicate. */
+export function loadIgnoreMatchers(cwd) {
+  const matchers = [
+    ...readIgnoreMatchersFromFile(cwd, IGNORE_FILENAME),
+    ...readIgnoreMatchersFromFile(cwd, KAIRA_IGNORE_FILENAME),
+  ];
+  if (matchers.length === 0) {
+    return () => false;
+  }
 
   return (relPath) => {
     const normalized = toPosixPath(relPath);
@@ -302,9 +398,9 @@ export function loadIgnoreMatchers(cwd) {
 
 /** Detect read-only presence of CONSTRAINTS.md without duplicating floor-guard. */
 export function detectConstraintsFile(cwd) {
-  const constraintsPath = path.join(cwd, CONSTRAINTS_FILENAME);
+  const constraintsPath = resolveContainedPath(cwd, CONSTRAINTS_FILENAME);
   return {
-    exists: fs.existsSync(constraintsPath),
-    path: constraintsPath,
+    exists: Boolean(constraintsPath && fs.existsSync(constraintsPath)),
+    path: constraintsPath ?? path.join(cwd, CONSTRAINTS_FILENAME),
   };
 }

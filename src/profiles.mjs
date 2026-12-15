@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_REFERENCES_DIR = path.resolve(__dirname, '../references');
 
 export const CANONICAL_LANGUAGES = Object.freeze([
+  'javascript',
   'typescript',
   'python',
   'rust',
@@ -270,6 +271,10 @@ export function detectLanguages(
         }
       }
     }
+  }
+
+  if (detectedSet.has('typescript') && detectedSet.has('javascript')) {
+    detectedSet.delete('javascript');
   }
 
   return {

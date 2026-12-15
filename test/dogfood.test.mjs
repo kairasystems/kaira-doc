@@ -29,8 +29,8 @@ describe('kaira-doc dogfooding & forge governance verification', () => {
     assert.equal(report.constraintsFile.exists, true);
   });
 
-  it('passes doc-guard check --strict-freshness with zero errors and zero warnings', () => {
-    const stdout = runDocGuard(['check', '--strict-freshness', '--format', 'json']);
+  it('passes doc-guard check --strict-freshness --compliance osps with zero errors and zero warnings', () => {
+    const stdout = runDocGuard(['check', '--strict-freshness', '--compliance', 'osps', '--no-doctests', '--format', 'json']);
     const report = JSON.parse(stdout);
 
     assert.equal(report.exitCode, 0);
@@ -44,12 +44,18 @@ describe('kaira-doc dogfooding & forge governance verification', () => {
     assert.deepEqual(activeWarnings, []);
   });
 
-  it('emits valid SARIF 2.1.0 output with zero error-level results', () => {
-    const stdout = runDocGuard(['check', '--format', 'sarif']);
+  it('keeps llms.txt in sync via doc-guard sync --llms --check', () => {
+    const stdout = runDocGuard(['sync', '--llms', '--check']);
+    assert.match(stdout, /in sync/);
+  });
+
+  it('emits valid SARIF 2.1.0 output with automationDetails and zero error-level results', () => {
+    const stdout = runDocGuard(['check', '--no-doctests', '--format', 'sarif']);
     const sarif = JSON.parse(stdout);
 
     assert.equal(sarif.version, '2.1.0');
     assert.ok(Array.isArray(sarif.runs) && sarif.runs.length === 1);
+    assert.equal(sarif.runs[0].automationDetails.id, 'kaira-doc/');
     assert.equal(sarif.runs[0].tool.driver.name, 'doc-guard');
     const errorResults = sarif.runs[0].results.filter((r) => r.level === 'error');
     assert.deepEqual(errorResults, []);
@@ -57,6 +63,7 @@ describe('kaira-doc dogfooding & forge governance verification', () => {
 
   it('maintains BOM-free LF GitHub and Forgejo CI workflows and issue/PR templates', () => {
     const requiredForgeFiles = [
+      'action.yml',
       '.github/CODEOWNERS',
       '.github/PULL_REQUEST_TEMPLATE.md',
       '.github/dependabot.yml',

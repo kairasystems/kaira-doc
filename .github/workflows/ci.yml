@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,5 +27,8 @@ jobs:
       - name: Run test suite
         run: node --test
 
-      - name: Run doc-guard checks
-        run: node bin/doc-guard.mjs check
+      - name: Run doc-guard checks (strict freshness + OSPS)
+        run: node bin/doc-guard.mjs check --strict-freshness --compliance osps --quiet-skipped
+
+      - name: Verify llms.txt sync
+        run: node bin/doc-guard.mjs sync --llms --check

@@ -1,7 +1,6 @@
 ---
 language: typescript
 manifests:
-  - package.json
   - tsconfig.json
   - pnpm-workspace.yaml
   - deno.json

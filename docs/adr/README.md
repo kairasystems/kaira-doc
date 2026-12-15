@@ -12,6 +12,7 @@ This index is deterministically maintained by `doc-guard adr`. Active decisions 
 | [ADR-0005](0005-windows-safe-codeowners-areas-yaml-path.md) | Windows-Safe CODEOWNERS areas.yaml Path | Accepted | 2026-12-09 | None |
 | [ADR-0006](0006-license-governance-engine.md) | Deterministic License Governance Check Engine | Accepted | 2026-12-09 | None |
 | [ADR-0007](0007-seven-skill-topology-and-licensing.md) | Seven-Skill Topology and Licensing | Accepted | 2026-12-09 | [ADR-0002](superseded/0002-skill-topology-and-packaging.md) |
+| [ADR-0008](0008-kaira-ecosystem-unification-living-truth-verification-and-github-distribution.md) | Kaira Ecosystem Unification, Living-Truth Verification, and GitHub Distribution | Accepted | 2026-12-15 | None |
 
 ## Superseded Archive
 

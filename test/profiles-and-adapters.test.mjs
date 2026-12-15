@@ -302,7 +302,7 @@ describe('external adapter discovery and runner (src/adapters/runner.mjs)', () =
         config: { languages: [], require: [] },
         targetFiles: ['README.md', '.github/workflows/ci.yml', 'openapi.yaml'],
         options: { base: 'main' },
-        probeCommand: () => true,
+        probeCommand: (cmd) => ['markdownlint-cli2', 'vale', 'lychee', 'actionlint', 'zizmor', 'oasdiff'].includes(cmd),
         execAdapter,
       });
 

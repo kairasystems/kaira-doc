@@ -246,14 +246,110 @@ export function escapeRegExp(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const LOCAL_BIN_SUBDIRS = ['node_modules/.bin', '.venv/bin', '.venv/Scripts'];
+
+function isContainedReal(realTarget, realRoot) {
+  const normTarget = process.platform === 'win32' ? realTarget.toLowerCase() : realTarget;
+  const normRoot = process.platform === 'win32' ? realRoot.toLowerCase() : realRoot;
+  return normTarget === normRoot || normTarget.startsWith(`${normRoot}${path.sep}`);
+}
+
 /**
- * Resolve a bare binary name strictly from PATH directories outside cwd/process.cwd(),
- * verifying realpaths (and win32 case-insensitive paths) so repo-root executables cannot hijack execution.
+ * Inspect a Windows npm .cmd/.bat shim and return its contained JS entrypoint path if present.
  */
-export function resolveSafeExecutable(binary, cwd = process.cwd()) {
-  if (typeof binary !== 'string' || !binary.trim()) return null;
-  if (path.isAbsolute(binary) || binary.includes('/') || binary.includes('\\')) {
+export function resolveWindowsCmdShim(shimPath, allowedRoot = null) {
+  if (typeof shimPath !== 'string' || !/\.(?:cmd|bat)$/i.test(shimPath)) {
     return null;
+  }
+  let content;
+  try {
+    content = fs.readFileSync(shimPath, 'utf8');
+  } catch {
+    return null;
+  }
+  const shimDir = path.dirname(path.resolve(shimPath));
+  const m = content.match(/%dp0%\\([^"\r\n]+?\.(?:m?js|cjs))"/i) ?? content.match(/"\$basedir\/([^"\r\n]+?\.(?:m?js|cjs))"/i);
+  if (!m) {
+    return null;
+  }
+  const relJs = m[1].replace(/\\/g, path.sep);
+  const candidate = path.resolve(shimDir, relJs);
+  try {
+    const shimRealDir = fs.realpathSync(shimDir);
+    const defaultRoot =
+      path.basename(shimRealDir).toLowerCase() === '.bin'
+        ? path.dirname(shimRealDir)
+        : shimRealDir;
+    const st = fs.statSync(candidate);
+    if (!st.isFile()) return null;
+    const realTarget = fs.realpathSync(candidate);
+    if (!isContainedReal(realTarget, defaultRoot)) {
+      return null;
+    }
+    if (allowedRoot !== null) {
+      const realAllowed = fs.realpathSync(allowedRoot);
+      if (!isContainedReal(realTarget, realAllowed)) {
+        return null;
+      }
+    }
+    return realTarget;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve a bare binary name strictly from PATH directories outside cwd/process.cwd()
+ * (plus trusted node_modules/.bin and .venv/bin subdirs ONLY when allowLocalBins=true),
+ * verifying realpaths so repo-root executables cannot hijack execution.
+ */
+export function resolveSafeExecutable(binary, cwd = process.cwd(), { allowLocalBins = false } = {}) {
+  if (typeof binary !== 'string' || !binary.trim()) return null;
+  if (
+    binary === '.' ||
+    binary === '..' ||
+    path.isAbsolute(binary) ||
+    binary.includes('/') ||
+    binary.includes('\\')
+  ) {
+    return null;
+  }
+
+  const exts =
+    process.platform === 'win32'
+      ? path.extname(binary)
+        ? ['']
+        : ['.exe', '.com', '.cmd', '.bat']
+      : [''];
+
+  if (allowLocalBins) {
+    for (const sub of LOCAL_BIN_SUBDIRS) {
+      const subAbs = resolveContainedPath(cwd, sub);
+      if (!subAbs || !fs.existsSync(subAbs)) continue;
+      const subTopDir = sub.split('/')[0];
+      let trustedRootReal;
+      try {
+        trustedRootReal = fs.realpathSync(path.join(cwd, subTopDir));
+      } catch {
+        continue;
+      }
+      for (const ext of exts) {
+        const candidatePath = path.join(subAbs, `${binary}${ext}`);
+        try {
+          fs.lstatSync(candidatePath);
+          const realCandidate = fs.realpathSync(candidatePath);
+          const st = fs.statSync(realCandidate);
+          if (!st.isFile()) continue;
+          if (!isContainedReal(realCandidate, trustedRootReal)) continue;
+          if (process.platform !== 'win32') {
+            fs.accessSync(realCandidate, fs.constants.X_OK);
+          }
+          return realCandidate;
+        } catch {
+          continue;
+        }
+      }
+    }
   }
 
   const normalizeForCompare = (p) => {
@@ -284,12 +380,6 @@ export function resolveSafeExecutable(binary, cwd = process.cwd()) {
   const blockedProc = normalizeForCompare(process.cwd());
   const rawPath = process.env.PATH ?? process.env.Path ?? '';
   const dirs = rawPath.split(path.delimiter).filter(Boolean);
-  const exts =
-    process.platform === 'win32'
-      ? path.extname(binary)
-        ? ['']
-        : ['.exe', '.com', '.cmd', '.bat']
-      : [''];
 
   for (const rawDir of dirs) {
     const trimmed = rawDir.trim();

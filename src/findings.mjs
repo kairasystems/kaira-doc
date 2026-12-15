@@ -1,12 +1,15 @@
+import { createHash } from 'node:crypto';
+
 export const EXIT_CLEAN = 0;
 export const EXIT_VIOLATION = 1;
 export const EXIT_ERROR = 2;
 
 const VALID_SEVERITIES = new Set(['error', 'warning', 'note']);
 const VALID_STATUSES = new Set(['fail', 'skipped']);
-export const VALID_FORMATS = new Set(['text', 'json', 'sarif']);
+export const VALID_FORMATS = new Set(['text', 'json', 'sarif', 'markdown', 'github']);
 const SARIF_SCHEMA =
   'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json';
+const TOOL_INFO_URI = 'https://github.com/kairasystems/kaira-doc';
 
 /** Error representing invalid CLI usage, configuration, or runtime environment. */
 export class OperationalError extends Error {
@@ -20,6 +23,12 @@ export class OperationalError extends Error {
 /** Normalize path separators to POSIX forward slashes for cross-platform findings. */
 export function toPosixPath(filePath) {
   return String(filePath).replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+/** Compute a stable 32-hex-char kaira/v1 fingerprint for deduplication and baselining. */
+export function computeFindingFingerprint(finding) {
+  const payload = `${finding.ruleId}\0${finding.file ?? '<repo>'}\0${finding.line ?? 0}\0${finding.message}`;
+  return createHash('sha256').update(payload, 'utf8').digest('hex').slice(0, 32);
 }
 
 /** Build a normalized Finding record owned by the doc-guard core engine. */
@@ -79,13 +88,16 @@ function summarize(findings) {
   return { total: findings.length, errors, warnings, notes, skipped };
 }
 
-function formatText(findings) {
+function formatText(findings, { quietSkipped = false } = {}) {
   const summary = summarize(findings);
   if (findings.length === 0) {
     return 'doc-guard: clean (0 findings)';
   }
   const lines = [];
   for (const f of findings) {
+    if (quietSkipped && f.status === 'skipped') {
+      continue;
+    }
     const tag = f.status === 'skipped' ? 'skipped' : f.severity;
     const loc = f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : '<repo>';
     lines.push(`[${tag}] ${f.ruleId} (${loc}): ${f.message}`);
@@ -99,34 +111,125 @@ function formatText(findings) {
   return lines.join('\n');
 }
 
-function formatSarif(findings, version) {
+function escapeMdCell(text) {
+  return String(text ?? '')
+    .replace(/\|/g, '\\|')
+    .replace(/\r?\n/g, ' ');
+}
+
+function formatMarkdown(findings, version) {
+  const summary = summarize(findings);
+  const active = findings.filter((f) => f.status !== 'skipped');
+  const lines = [
+    `## doc-guard Verification Summary (v${version})`,
+    '',
+    `- **Errors:** ${summary.errors}`,
+    `- **Warnings:** ${summary.warnings}`,
+    `- **Notes:** ${summary.notes}`,
+    `- **Skipped:** ${summary.skipped}`,
+  ];
+  if (active.length === 0) {
+    lines.push('', 'All active documentation and governance checks passed.');
+    return lines.join('\n');
+  }
+  lines.push(
+    '',
+    '| Severity | Rule | Location | Message | Fix |',
+    '|---|---|---|---|---|',
+  );
+  for (const f of active) {
+    const loc = f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : '<repo>';
+    lines.push(
+      `| \`${f.severity}\` | \`${escapeMdCell(f.ruleId)}\` | \`${escapeMdCell(loc)}\` | ${escapeMdCell(f.message)} | ${escapeMdCell(f.remediation ?? '—')} |`,
+    );
+  }
+  return lines.join('\n');
+}
+
+function escapeGhCommandValue(value) {
+  return String(value ?? '')
+    .replace(/%/g, '%25')
+    .replace(/\r/g, '%0D')
+    .replace(/\n/g, '%0A');
+}
+
+function escapeGhCommandProp(value) {
+  return escapeGhCommandValue(value)
+    .replace(/:/g, '%3A')
+    .replace(/,/g, '%2C');
+}
+
+function formatGithubAnnotations(findings) {
+  const active = findings.filter((f) => f.status !== 'skipped');
+  if (active.length === 0) {
+    return '';
+  }
+  const lines = [];
+  for (const f of active) {
+    const level = f.severity === 'error' ? 'error' : f.severity === 'warning' ? 'warning' : 'notice';
+    const props = [];
+    if (f.file) props.push(`file=${escapeGhCommandProp(f.file)}`);
+    if (f.line) props.push(`line=${f.line}`);
+    if (f.column) props.push(`col=${f.column}`);
+    const propStr = props.length > 0 ? ` ${props.join(',')}` : '';
+    lines.push(`::${level}${propStr}::[${escapeGhCommandValue(f.ruleId)}] ${escapeGhCommandValue(f.message)}`);
+  }
+  return lines.join('\n');
+}
+
+function formatSarif(findings, version, fallbackFile = '.doc-guard.json') {
   const active = findings.filter((f) => f.status !== 'skipped');
   const rulesMap = new Map();
+  const ruleIndexMap = new Map();
   for (const f of active) {
     if (!rulesMap.has(f.ruleId)) {
-      rulesMap.set(f.ruleId, {
+      ruleIndexMap.set(f.ruleId, rulesMap.size);
+      const ruleDef = {
         id: f.ruleId,
+        name: f.ruleId,
         shortDescription: { text: f.ruleId },
-      });
+        helpUri: TOOL_INFO_URI,
+        defaultConfiguration: { level: f.severity },
+      };
+      if (f.remediation) {
+        ruleDef.help = { text: f.remediation };
+      }
+      rulesMap.set(f.ruleId, ruleDef);
+    } else if (f.remediation && !rulesMap.get(f.ruleId).help) {
+      rulesMap.get(f.ruleId).help = { text: f.remediation };
     }
   }
+
   const results = active.map((f) => {
+    const physicalLocation = f.file
+      ? {
+          artifactLocation: { uri: f.file, uriBaseId: '%SRCROOT%' },
+          ...(f.line
+            ? {
+                region: {
+                  startLine: f.line,
+                  ...(f.column ? { startColumn: f.column } : {}),
+                },
+              }
+            : {}),
+        }
+      : {
+          artifactLocation: { uri: fallbackFile, uriBaseId: '%SRCROOT%' },
+          region: { startLine: 1 },
+        };
+
     const result = {
       ruleId: f.ruleId,
+      ruleIndex: ruleIndexMap.get(f.ruleId),
       level: f.severity,
       message: { text: f.message },
+      locations: [{ physicalLocation }],
+      partialFingerprints: {
+        'kaira/v1': computeFindingFingerprint(f),
+      },
     };
-    if (f.file) {
-      const physicalLocation = {
-        artifactLocation: { uri: f.file },
-      };
-      if (f.line) {
-        physicalLocation.region = {
-          startLine: f.line,
-          ...(f.column ? { startColumn: f.column } : {}),
-        };
-      }
-      result.locations = [{ physicalLocation }];
+    if (f.remediation) {
+      result.properties = { remediation: f.remediation };
     }
     return result;
   });
@@ -137,10 +240,14 @@ function formatSarif(findings, version) {
       version: '2.1.0',
       runs: [
         {
+          automationDetails: {
+            id: 'kaira-doc/',
+          },
           tool: {
             driver: {
               name: 'doc-guard',
               version,
+              informationUri: TOOL_INFO_URI,
               rules: [...rulesMap.values()],
             },
           },
@@ -153,13 +260,24 @@ function formatSarif(findings, version) {
   );
 }
 
-/** Serialize findings into text, json, or SARIF 2.1.0 format. */
-export function formatFindings(findings, { format = 'text', version = '0.2.2' } = {}) {
+/** Serialize findings into text, json, sarif, markdown, or github annotation format. */
+export function formatFindings(
+  findings,
+  { format = 'text', version = '0.3.0', quietSkipped = false, fallbackFile = '.doc-guard.json' } = {},
+) {
   if (!VALID_FORMATS.has(format)) {
-    throw new OperationalError(`Unsupported format: ${format}. Expected text, json, or sarif.`);
+    throw new OperationalError(
+      `Unsupported format: ${format}. Expected text, json, sarif, markdown, or github.`,
+    );
   }
   if (format === 'text') {
-    return formatText(findings);
+    return formatText(findings, { quietSkipped });
+  }
+  if (format === 'markdown') {
+    return formatMarkdown(findings, version);
+  }
+  if (format === 'github') {
+    return formatGithubAnnotations(findings);
   }
   if (format === 'json') {
     return JSON.stringify(
@@ -173,5 +291,5 @@ export function formatFindings(findings, { format = 'text', version = '0.2.2' } 
       2,
     );
   }
-  return formatSarif(findings, version);
+  return formatSarif(findings, version, fallbackFile);
 }

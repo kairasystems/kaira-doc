@@ -1,8 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { OperationalError, createFinding, toPosixPath } from '../findings.mjs';
-import { resolveContainedPath, resolveSafeExecutable } from '../utils.mjs';
+import {
+  resolveContainedPath,
+  resolveGitMergeBase,
+  resolveSafeExecutable,
+  resolveWindowsCmdShim,
+  runGitCommand,
+} from '../utils.mjs';
 import {
   DEFAULT_REFERENCES_DIR,
   detectLanguages,
@@ -13,14 +20,21 @@ import {
 
 export const OPTIONAL_ADAPTERS = [
   'markdownlint-cli2',
+  'rumdl',
   'vale',
+  'cspell',
   'lychee',
   'zizmor',
   'actionlint',
+  'pinact',
+  'reuse',
   'oasdiff',
 ];
 
 const OPENAPI_CANDIDATES = [
+  'api/openapi.yaml',
+  'api/openapi.yml',
+  'api/openapi.json',
   'openapi.yaml',
   'openapi.yml',
   'openapi.json',
@@ -29,14 +43,20 @@ const OPENAPI_CANDIDATES = [
   'docs/openapi.json',
 ];
 
-/** Default cross-platform PATH command probe excluding repository cwd to prevent local hijacking. */
-export function defaultProbeCommand(command, cwd = process.cwd()) {
-  return Boolean(resolveSafeExecutable(command, cwd));
+const UNSAFE_CMD_ARG_RX = /[&|<>^%"!();,\0\r\n]/;
+
+/** Default cross-platform PATH command probe excluding repository cwd unless allowLocalBins is enabled. */
+export function defaultProbeCommand(command, cwd = process.cwd(), opts = {}) {
+  return Boolean(resolveSafeExecutable(command, cwd, opts));
 }
 
 /** Execute an external adapter binary from safe PATH with shell disabled and non-throwing exit capture. */
-export function defaultExecAdapter(binary, args, { cwd = process.cwd(), timeoutMs = 30000 } = {}) {
-  const safeBinary = resolveSafeExecutable(binary, cwd);
+export function defaultExecAdapter(
+  binary,
+  args,
+  { cwd = process.cwd(), timeoutMs = 30000, allowLocalBins = false } = {},
+) {
+  const safeBinary = resolveSafeExecutable(binary, cwd, { allowLocalBins });
   if (!safeBinary) {
     return {
       exitCode: 127,
@@ -45,8 +65,38 @@ export function defaultExecAdapter(binary, args, { cwd = process.cwd(), timeoutM
       spawnError: `ENOENT: ${binary}`,
     };
   }
+  let execBin = safeBinary;
+  let execArgs = args;
+  if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(safeBinary)) {
+    const jsEntry = resolveWindowsCmdShim(safeBinary, allowLocalBins ? cwd : null);
+    if (jsEntry) {
+      execBin = process.execPath;
+      execArgs = [jsEntry, ...args];
+    } else {
+      if (UNSAFE_CMD_ARG_RX.test(safeBinary) || args.some((a) => UNSAFE_CMD_ARG_RX.test(String(a)))) {
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr: `Refusing to pass shell metacharacters to Windows batch wrapper "${binary}".`,
+          spawnError: `UNSAFE_CMD_ARGS: ${binary}`,
+        };
+      }
+      const sysCmd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+      const resolvedCmd = fs.existsSync(sysCmd) ? sysCmd : resolveSafeExecutable('cmd.exe', cwd);
+      if (!resolvedCmd) {
+        return {
+          exitCode: 127,
+          stdout: '',
+          stderr: 'Executable "cmd.exe" not found.',
+          spawnError: 'ENOENT: cmd.exe',
+        };
+      }
+      execBin = resolvedCmd;
+      execArgs = ['/d', '/c', safeBinary, ...args];
+    }
+  }
   try {
-    const stdout = execFileSync(safeBinary, args, {
+    const stdout = execFileSync(execBin, execArgs, {
       cwd,
       env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
       encoding: 'utf8',
@@ -86,11 +136,12 @@ export function discoverAdapters({
   languages = [],
   probeCommand = defaultProbeCommand,
   referencesDir = DEFAULT_REFERENCES_DIR,
+  allowLocalBins = false,
 } = {}) {
   const profiles = loadLanguageProfiles(referencesDir);
   const adapters = OPTIONAL_ADAPTERS.map((name) => ({
     name,
-    available: Boolean(probeCommand(name, cwd)),
+    available: Boolean(probeCommand(name, cwd, { allowLocalBins })),
   }));
 
   const doctests = [];
@@ -106,7 +157,7 @@ export function discoverAdapters({
         language: lang,
         command,
         binary,
-        available: Boolean(probeCommand(binary, cwd)),
+        available: Boolean(probeCommand(binary, cwd, { allowLocalBins })),
       });
     }
   }
@@ -239,7 +290,7 @@ function normalizeZizmor(result) {
       const symbolic = firstLoc?.symbolic;
       const concrete = firstLoc?.concrete;
       const file = symbolic?.key?.Local?.given_path ?? item?.file ?? null;
-      const line = concrete?.location?.start_point?.row
+      const line = Number.isInteger(concrete?.location?.start_point?.row)
         ? concrete.location.start_point.row + 1
         : Number.isInteger(item?.line)
           ? item.line
@@ -293,6 +344,83 @@ function toSafeOperand(relPath) {
   return posix.startsWith('-') ? `./${posix}` : posix;
 }
 
+function normalizeRumdl(result) {
+  const parsed = tryParseJson(result.stdout);
+  if (parsed.ok && Array.isArray(parsed.data)) {
+    return {
+      parseError: null,
+      findings: parsed.data.map((item) =>
+        createFinding({
+          ruleId: 'adapter/rumdl',
+          severity: 'error',
+          file: item?.file ? toPosixPath(item.file) : null,
+          line: Number.isInteger(item?.line) ? item.line : null,
+          column: Number.isInteger(item?.column) ? item.column : null,
+          message: `${item?.rule ? `${item.rule}: ` : ''}${item?.message ?? 'Markdown lint error'}`,
+        }),
+      ),
+    };
+  }
+  return { parseError: null, findings: normalizeMarkdownlint(result).map((f) => ({ ...f, ruleId: 'adapter/rumdl' })) };
+}
+
+function normalizeCspell(result) {
+  const findings = [];
+  const raw = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+  for (const line of raw.split(/\r?\n/)) {
+    const m = line.trim().match(/^(.+?):(\d+):(\d+)\s+-\s+(.+)$/);
+    if (m) {
+      findings.push(
+        createFinding({
+          ruleId: 'adapter/cspell',
+          severity: 'warning',
+          file: toPosixPath(m[1]),
+          line: Number(m[2]),
+          column: Number(m[3]),
+          message: m[4],
+        }),
+      );
+    }
+  }
+  return { parseError: null, findings };
+}
+
+function normalizePinact(result) {
+  const findings = [];
+  const raw = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || !/unpinned|should be pinned|error/i.test(trimmed)) continue;
+    findings.push(
+      createFinding({
+        ruleId: 'adapter/pinact',
+        severity: 'error',
+        message: trimmed,
+      }),
+    );
+  }
+  return { parseError: null, findings };
+}
+
+function normalizeReuse(result) {
+  const parsed = tryParseJson(result.stdout);
+  if (!parsed.ok || !parsed.data || typeof parsed.data !== 'object') {
+    return { parseError: parsed.ok ? null : parsed.error, findings: [] };
+  }
+  const missing = Array.isArray(parsed.data.non_compliant?.missing_licensing_info)
+    ? parsed.data.non_compliant.missing_licensing_info
+    : [];
+  const findings = missing.map((file) =>
+    createFinding({
+      ruleId: 'adapter/reuse',
+      severity: 'error',
+      file: toPosixPath(file),
+      message: `REUSE compliance: missing SPDX licensing info for "${file}".`,
+    }),
+  );
+  return { parseError: null, findings };
+}
+
 const ADAPTER_SPECS = {
   'markdownlint-cli2': {
     hasScope: ({ mdFiles }) => mdFiles.length > 0,
@@ -300,11 +428,23 @@ const ADAPTER_SPECS = {
     buildArgs: ({ mdFiles }) => mdFiles.map(toSafeOperand),
     normalize: (res) => ({ parseError: null, findings: normalizeMarkdownlint(res) }),
   },
+  rumdl: {
+    hasScope: ({ mdFiles }) => mdFiles.length > 0,
+    emptyMessage: 'No Markdown files in scope; rumdl skipped.',
+    buildArgs: ({ mdFiles }) => ['check', '--output-format', 'json', '--', ...mdFiles.map(toSafeOperand)],
+    normalize: (res) => normalizeRumdl(res),
+  },
   vale: {
     hasScope: ({ mdFiles }) => mdFiles.length > 0,
     emptyMessage: 'No Markdown files in scope; vale skipped.',
     buildArgs: ({ mdFiles }) => ['--output=JSON', '--', ...mdFiles.map(toSafeOperand)],
     normalize: (res) => normalizeVale(res),
+  },
+  cspell: {
+    hasScope: ({ mdFiles }) => mdFiles.length > 0,
+    emptyMessage: 'No Markdown files in scope; cspell skipped.',
+    buildArgs: ({ mdFiles }) => ['lint', '--no-progress', '--no-summary', '--', ...mdFiles.map(toSafeOperand)],
+    normalize: (res) => normalizeCspell(res),
   },
   lychee: {
     hasScope: ({ mdFiles }) => mdFiles.length > 0,
@@ -324,16 +464,35 @@ const ADAPTER_SPECS = {
     buildArgs: ({ workflowFiles }) => ['--format', 'json', '--', ...workflowFiles.map(toSafeOperand)],
     normalize: (res) => normalizeZizmor(res),
   },
+  pinact: {
+    hasScope: ({ workflowFiles }) => workflowFiles.length > 0,
+    emptyMessage: 'No GitHub Actions workflow files in scope; pinact skipped.',
+    buildArgs: ({ workflowFiles }) => ['run', '--check', ...workflowFiles.map(toSafeOperand)],
+    normalize: (res) => normalizePinact(res),
+  },
+  reuse: {
+    hasScope: ({ cwd }) => {
+      const reuseToml = resolveContainedPath(cwd, 'REUSE.toml');
+      const licensesDir = resolveContainedPath(cwd, 'LICENSES');
+      return (
+        Boolean(reuseToml && fs.existsSync(reuseToml)) ||
+        Boolean(licensesDir && fs.existsSync(licensesDir))
+      );
+    },
+    emptyMessage: 'No REUSE.toml or LICENSES/ directory in scope; reuse skipped.',
+    buildArgs: () => ['lint', '--json'],
+    normalize: (res) => normalizeReuse(res),
+  },
   oasdiff: {
     hasScope: ({ openApiSpec, baseRef }) =>
       Boolean(openApiSpec && baseRef && !String(baseRef).trim().startsWith('-')),
     emptyMessage: 'No OpenAPI specification + --base ref in scope; oasdiff skipped.',
-    buildArgs: ({ openApiSpec, baseRef }) => [
+    buildArgs: ({ openApiSpec, baseTempPath, baseRef }) => [
       'breaking',
       '--format',
       'json',
       '--',
-      `${baseRef}:${toSafeOperand(openApiSpec)}`,
+      baseTempPath ?? `${baseRef}:${toSafeOperand(openApiSpec)}`,
       toSafeOperand(openApiSpec),
     ],
     normalize: (res, { openApiSpec }) => normalizeOasdiff(res, openApiSpec),
@@ -366,7 +525,37 @@ function runSingleOptionalAdapter(scope) {
     ];
   }
 
-  const res = execAdapter(adapter, spec.buildArgs(scope), { cwd });
+  let tempDir = null;
+  let execScope = scope;
+  if (adapter === 'oasdiff' && scope.openApiSpec && scope.baseRef) {
+    const mergeBase = resolveGitMergeBase(cwd, scope.baseRef);
+    if (mergeBase) {
+      const baseContent = runGitCommand(['show', `${mergeBase}:${scope.openApiSpec}`], cwd);
+      if (baseContent === null) {
+        return [
+          createFinding({
+            ruleId: 'adapter/oasdiff',
+            severity: 'note',
+            status: 'skipped',
+            message: `OpenAPI specification "${scope.openApiSpec}" did not exist at base ref "${scope.baseRef}"; oasdiff skipped.`,
+          }),
+        ];
+      }
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kaira-oasdiff-'));
+      const baseTempPath = path.join(tempDir, path.basename(scope.openApiSpec));
+      fs.writeFileSync(baseTempPath, baseContent, 'utf8');
+      execScope = { ...scope, baseTempPath };
+    }
+  }
+
+  let res;
+  try {
+    res = execAdapter(adapter, spec.buildArgs(execScope), { cwd, allowLocalBins: Boolean(scope.allowLocalBins) });
+  } finally {
+    if (tempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  }
   const { parseError, findings: parsedFindings } = spec.normalize(res, scope);
   if (parsedFindings.length > 0) {
     if (res.spawnError) {
@@ -428,6 +617,9 @@ export function runAdapters({
   const openApiSpec = findOpenApiSpec(cwd, targetFiles, changedOnly);
   const knownAdapterSet = new Set(OPTIONAL_ADAPTERS);
 
+  const allowLocalBins = Boolean(options['local-bins']);
+  const probe = (cmd) => Boolean(probeCommand(cmd, cwd, { allowLocalBins }));
+
   for (const req of requiredSet) {
     if (req === 'doctest' || req.startsWith('doctest:')) continue;
     if (!knownAdapterSet.has(req)) {
@@ -441,7 +633,7 @@ export function runAdapters({
       );
       continue;
     }
-    if (!probeCommand(req, cwd)) {
+    if (!probe(req)) {
       findings.push(
         createFinding({
           ruleId: 'adapter/required-missing',
@@ -454,7 +646,7 @@ export function runAdapters({
   }
 
   for (const adapter of OPTIONAL_ADAPTERS) {
-    const available = Boolean(probeCommand(adapter, cwd));
+    const available = probe(adapter);
     if (!available) {
       if (!requiredSet.has(adapter)) {
         findings.push(
@@ -479,6 +671,7 @@ export function runAdapters({
         baseRef: options.base ?? null,
         isRequired: requiredSet.has(adapter),
         changedOnly,
+        allowLocalBins,
         execAdapter,
       }),
     );
@@ -555,7 +748,7 @@ export function runAdapters({
     let anyAvailableForLang = false;
     for (const cmd of profile.doctestCmd) {
       const { binary, args } = parseCommandString(cmd);
-      const available = Boolean(probeCommand(binary, cwd));
+      const available = probe(binary);
       if (!available) {
         findings.push(
           createFinding({
@@ -569,7 +762,7 @@ export function runAdapters({
       }
 
       anyAvailableForLang = true;
-      const res = execAdapter(binary, args, { cwd });
+      const res = execAdapter(binary, args, { cwd, allowLocalBins });
       if (res.exitCode !== 0 || res.spawnError) {
         findings.push(
           createFinding({

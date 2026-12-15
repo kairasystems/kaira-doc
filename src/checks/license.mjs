@@ -16,7 +16,15 @@ const SUBSUMED_FAMILIES = new Map([
   ['BSD-3-Clause', new Set(['BSD-2-Clause'])],
   ['OpenMDW-1.1', new Set(['OpenMDW-1.0'])],
   ['FSL-1.1-MIT', new Set(['MIT'])],
-  ['LGPL-3.0-or-later', new Set(['GPL-3.0-or-later'])],
+  ['LGPL-3.0-or-later', new Set(['GPL-3.0-or-later', 'LGPL-3.0-only', 'GPL-3.0-only'])],
+  ['GPL-3.0-or-later', new Set(['GPL-3.0-only'])],
+  ['GPL-2.0-or-later', new Set(['GPL-2.0-only'])],
+  ['LGPL-2.1-or-later', new Set(['LGPL-2.1-only'])],
+  ['AGPL-3.0-or-later', new Set(['AGPL-3.0-only'])],
+  ['AGPL-3.0-only', new Set(['GPL-3.0-only'])],
+  ['Sleepycat', new Set(['BSD-3-Clause', 'BSD-2-Clause'])],
+  ['OFL-1.1-RFN', new Set(['OFL-1.1'])],
+  ['OFL-1.1-no-RFN', new Set(['OFL-1.1'])],
 ]);
 
 const SPDX_HEADER_RX = /^\s*(?:[#/*-]*\s*)?SPDX-License-Identifier:\s*(.+?)(?:\s*\*\/)?\s*$/i;
@@ -656,17 +664,32 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
   }
 
   const nonOsiIds = [];
+  const unknownSpdxIds = [];
   for (const id of effectiveIds) {
     const entry = resolveEntry(id, catalog);
-    if (!entry || entry.osi === false || isProprietaryRefOrText(id, catalog)) {
+    if (
+      isProprietaryRefOrText(id, catalog) ||
+      /^LicenseRef-|^DocumentRef-/i.test(id) ||
+      id.toUpperCase() === 'UNLICENSED'
+    ) {
       nonOsiIds.push(entry ? entry.id : id);
+    } else if (!entry) {
+      unknownSpdxIds.push(id);
+    } else if (entry.osi === false) {
+      nonOsiIds.push(entry.id);
     }
   }
   for (const id of multiArtifactIds) {
     const entry = resolveEntry(id, catalog);
-    if (!entry || (entry.osi === false && !NON_CODE_ARTIFACT_CATEGORIES.has(entry.category)) || isProprietaryRefOrText(id, catalog)) {
+    if (isProprietaryRefOrText(id, catalog) || /^LicenseRef-|^DocumentRef-/i.test(id)) {
       if (!nonOsiIds.includes(entry ? entry.id : id)) {
         nonOsiIds.push(entry ? entry.id : id);
+      }
+    } else if (!entry) {
+      if (!unknownSpdxIds.includes(id)) unknownSpdxIds.push(id);
+    } else if (entry.osi === false && !NON_CODE_ARTIFACT_CATEGORIES.has(entry.category)) {
+      if (!nonOsiIds.includes(entry.id)) {
+        nonOsiIds.push(entry.id);
       }
     }
   }
@@ -676,6 +699,18 @@ export function checkLicense({ cwd, config, catalog = loadLicenseCatalog() }) {
     PROPRIETARY_TEXT_RX.test(content)
   ) {
     nonOsiIds.push('proprietary');
+  }
+
+  if (mode === 'oss' && unknownSpdxIds.length > 0) {
+    findings.push(
+      createFinding({
+        ruleId: 'license/unknown-spdx-id',
+        severity: 'warning',
+        message: `SPDX identifier(s) not in curated catalog: ${unknownSpdxIds.join(', ')}; verify OSI approval manually.`,
+        file: licenseFile ?? '.doc-guard.json',
+        remediation: 'Confirm OSI approval for uncataloged SPDX IDs or use a curated SPDX 3.29 identifier.',
+      }),
+    );
   }
 
   if (mode === 'oss' && licenseRules.allowNonOsiInOss !== true && nonOsiIds.length > 0) {

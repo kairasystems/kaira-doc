@@ -6,6 +6,16 @@ The format is based on Keep a Changelog 1.1.0, and this project adheres to Seman
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+### Added
+- **Kaira Engineering Kit Unification (`ADR-0008`):** GitHub Code Scanning–compliant SARIF 2.1.0 (`automationDetails`, `partialFingerprints["kaira/v1"]`, `%SRCROOT%` `uriBaseId`, fallback `locations` for `file: null`, preserved `remediation`), `markdown` & `github` annotation formats, `--out`, `--quiet-skipped`, `--exclude-rules`, `--baseline` / `--update-baseline`, `kaira-spoke/v1` `--capabilities`, `.kaira.json` fallback config precedence, and `.kaira/ignore`.
+- **Living-Truth Checks (`src/checks/drift.mjs`):** `drift/manifest-version`, `drift/ghost-reference`, opt-in `drift/cli-flag-parity`, `github/readme-trust`, `docs/diataxis-purity-ratio`, `advisory/inferable-bloat`, `advisory/skill-schema`, `matrix/empty-artifact`, `<org>/.github` offline inheritance (`.kaira/org-health.lock.json`), and HTML `<picture>`/`<img>`/`<a>` + reference-style link verification.
+- **New Subcommands & GitHub Distribution:** `doc-guard sync [--llms] [--check]`, `doc-guard template <list|add <id>>`, `doc-guard init --scaffold`, official root Composite GitHub Action (`action.yml`), OpenSSF OSPS Baseline pack (`--compliance osps`), `javascript` profile split from `typescript`, modern optional adapters (`rumdl`, `cspell`, `pinact`, `reuse`), 7 additional curated templates (`AI_POLICY.md`, `ARCHITECTURE.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `MAINTAINERS.md`, `dependency-review.yml`, `cargo-deny.toml`), `ADR-0001` `K // 03 DOC` `0px` visual assets, and `@kairasystems/kaira-doc` public npm packaging.
+
+### Fixed
+- Fixed Windows `.cmd`/`.bat` adapter `EINVAL` crash via contained JS shim resolution and safe `cmd.exe` argument checks, added opt-in `--local-bins`, fixed `oasdiff` base-ref temp-file extraction and `zizmor` line-1 (`row: 0`) drop, rejected all-zero SHAs in EU CRA Annex VII manifests, populated missing SPDX catalog fingerprints, and synced `SECURITY.md`, `CONSTRAINTS.md`, `docs/reference/cli-and-config.md`, and `.forgejo/workflows/ci.yml`.
+
 ## [0.2.2] - 2026-12-11
 
 ### Added

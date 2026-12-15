@@ -10,6 +10,7 @@ import {
 import { EXIT_CLEAN } from '../findings.mjs';
 import { detectLanguages, loadLanguageProfiles } from '../profiles.mjs';
 import { parseCsvList, resolveContainedPath } from '../utils.mjs';
+import { DEFAULT_TEMPLATES_DIR, copyTemplateFile } from './template.mjs';
 
 /** Scaffold a BOM-free LF .doc-guard.json file in cwd. */
 export function runInitCommand(options, { cwd, stdout, referencesDir }) {
@@ -79,10 +80,38 @@ export function runInitCommand(options, { cwd, stdout, referencesDir }) {
 
   const serialized = `${JSON.stringify(config, null, 2)}\n`;
   fs.writeFileSync(targetPath, serialized, 'utf8');
+
+  const scaffolded = [];
+  if (options.scaffold) {
+    const starterMap = [
+      ['root/README.md', 'README.md'],
+      ['root/SECURITY.md', 'SECURITY.md'],
+      ...(config.mode !== 'commercial' ? [['root/CHANGELOG.md', 'CHANGELOG.md']] : []),
+      ...(config.tier >= 2
+        ? [
+            ['root/CONTRIBUTING.md', 'CONTRIBUTING.md'],
+            ['root/SUPPORT.md', 'SUPPORT.md'],
+            ['governance/CODEOWNERS', '.github/CODEOWNERS'],
+          ]
+        : []),
+    ];
+    for (const [tplRel, destRel] of starterMap) {
+      const written = copyTemplateFile({
+        templatesDir: DEFAULT_TEMPLATES_DIR,
+        templateId: tplRel,
+        cwd,
+        targetRel: destRel,
+        skipExisting: true,
+      });
+      if (written) scaffolded.push(destRel);
+    }
+  }
+
   const langSummary =
     config.languages.length > 0
       ? `, languages=${config.languages.join(',')}${detectedAutomatically ? ' (auto-detected)' : ''}`
       : '';
-  stdout(`doc-guard: wrote ${CONFIG_FILENAME} (mode=${config.mode}, tier=${config.tier}${langSummary})\n`);
+  const scaffoldSummary = scaffolded.length > 0 ? `, scaffolded=${scaffolded.join(',')}` : '';
+  stdout(`doc-guard: wrote ${CONFIG_FILENAME} (mode=${config.mode}, tier=${config.tier}${langSummary}${scaffoldSummary})\n`);
   return EXIT_CLEAN;
 }

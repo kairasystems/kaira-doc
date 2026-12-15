@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createFinding, toPosixPath } from '../findings.mjs';
+import { parseFrontmatter } from '../parsers/frontmatter.mjs';
 import { resolveContainedPath } from '../utils.mjs';
 
 const STANDING_FILES = new Set(['agents.md', 'claude.md', 'gemini.md']);
@@ -29,8 +30,120 @@ function formatCodepoint(ch) {
   return `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
 }
 
-/** Check advisory files (AGENTS.md, CLAUDE.md, GEMINI.md, SKILL.md) for bidi-Unicode, budgets, and volatile state. */
-export function checkAdvisory({ cwd, targetFiles }) {
+const ASCII_TREE_RX = /[├└]──/;
+const KEBAB_NAME_RX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function validateSkillSchema(posix, raw, findings) {
+  const parsed = parseFrontmatter(raw, { allowNestedMaps: true });
+  if (!parsed.hasFrontmatter) {
+    findings.push(
+      createFinding({
+        ruleId: 'advisory/skill-schema',
+        severity: 'error',
+        message: 'SKILL.md is missing YAML frontmatter.',
+        file: posix,
+        line: 1,
+        remediation: 'Add agentskills.io YAML frontmatter with name and description.',
+      }),
+    );
+    return;
+  }
+  if (parsed.error || !parsed.data) {
+    findings.push(
+      createFinding({
+        ruleId: 'advisory/skill-schema',
+        severity: 'error',
+        message: `SKILL.md frontmatter is invalid: ${parsed.error ?? 'malformed YAML'}`,
+        file: posix,
+        line: 1,
+        remediation: 'Fix the YAML frontmatter delimiters and entries in SKILL.md.',
+      }),
+    );
+    return;
+  }
+
+  const data = parsed.data;
+  const keyLines = parsed.keyLines ?? {};
+  const nameVal = typeof data.name === 'string' ? data.name.trim() : '';
+  const descVal = typeof data.description === 'string' ? data.description.trim() : '';
+  const parentDir = path.posix.basename(path.posix.dirname(posix));
+
+  if (!nameVal || !KEBAB_NAME_RX.test(nameVal) || nameVal.length > 64) {
+    findings.push(
+      createFinding({
+        ruleId: 'advisory/skill-schema',
+        severity: 'error',
+        message: 'SKILL.md frontmatter requires a lowercase kebab-case "name" (<= 64 chars).',
+        file: posix,
+        line: keyLines.name ?? 1,
+        remediation: `Set "name: ${parentDir}" in SKILL.md frontmatter.`,
+      }),
+    );
+  } else if (parentDir && parentDir !== '.' && parentDir !== 'skills' && nameVal !== parentDir) {
+    findings.push(
+      createFinding({
+        ruleId: 'advisory/skill-schema',
+        severity: 'error',
+        message: `SKILL.md name "${nameVal}" does not match parent directory "${parentDir}".`,
+        file: posix,
+        line: keyLines.name ?? 1,
+        remediation: `Rename skill directory or set "name: ${parentDir}".`,
+      }),
+    );
+  }
+
+  if (!descVal || descVal.length > 1024) {
+    findings.push(
+      createFinding({
+        ruleId: 'advisory/skill-schema',
+        severity: 'error',
+        message: 'SKILL.md frontmatter requires a non-empty "description" (<= 1024 chars).',
+        file: posix,
+        line: keyLines.description ?? 1,
+        remediation: 'Add a concise description (<= 1024 chars) to SKILL.md frontmatter.',
+      }),
+    );
+  }
+
+  for (const forbidden of ['version', 'tags']) {
+    if (Object.prototype.hasOwnProperty.call(data, forbidden)) {
+      findings.push(
+        createFinding({
+          ruleId: 'advisory/skill-schema',
+          severity: 'error',
+          message: `SKILL.md places "${forbidden}" at top level instead of inside "metadata:".`,
+          file: posix,
+          line: keyLines[forbidden] ?? 1,
+          remediation: `Move "${forbidden}" inside the string-valued "metadata:" map per agentskills.io.`,
+        }),
+      );
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(data, 'metadata')) {
+    const meta = data.metadata;
+    const isStringMap =
+      meta !== null &&
+      typeof meta === 'object' &&
+      !Array.isArray(meta) &&
+      Object.values(meta).every((v) => typeof v === 'string');
+    if (!isStringMap) {
+      findings.push(
+        createFinding({
+          ruleId: 'advisory/skill-schema',
+          severity: 'error',
+          message: 'SKILL.md "metadata:" must be a map of string values per agentskills.io.',
+          file: posix,
+          line: keyLines.metadata ?? 1,
+          remediation: 'Ensure every entry under "metadata:" is a quoted string value.',
+        }),
+      );
+    }
+  }
+}
+
+/** Check advisory files (AGENTS.md, CLAUDE.md, GEMINI.md, SKILL.md) for bidi-Unicode, budgets, schema, and volatile state. */
+export function checkAdvisory({ cwd, config, targetFiles }) {
   const findings = [];
 
   for (const relFile of targetFiles) {
@@ -102,6 +215,29 @@ export function checkAdvisory({ cwd, targetFiles }) {
           );
         }
       }
+    }
+
+    let treeLines = 0;
+    if (kind === 'standing' && config?.rules?.nonInferability !== false) {
+      for (const line of lines) {
+        if (ASCII_TREE_RX.test(line)) treeLines++;
+      }
+      if (treeLines >= 4) {
+        findings.push(
+          createFinding({
+            ruleId: 'advisory/inferable-bloat',
+            severity: 'warning',
+            message: `Standing advisory file contains an ASCII directory tree (${treeLines} lines) inferable from the repository layout.`,
+            file: posix,
+            line: 1,
+            remediation: 'Remove directory trees from standing instruction files to preserve prompt-prefix cache and non-inferability.',
+          }),
+        );
+      }
+    }
+
+    if (kind === 'skill') {
+      validateSkillSchema(posix, raw, findings);
     }
 
     if (kind === 'standing' || kind === 'skill') {

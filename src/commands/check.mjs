@@ -8,6 +8,7 @@ import {
 import {
   OperationalError,
   VALID_FORMATS,
+  computeFindingFingerprint,
   createFinding,
   formatFindings,
   resolveExitCode,
@@ -33,8 +34,73 @@ import { checkLeaks } from '../checks/leaks.mjs';
 import { checkBrandContract } from '../checks/brand.mjs';
 import { checkRepoHygiene } from '../checks/hygiene.mjs';
 import { checkCompliance } from '../checks/compliance.mjs';
+import {
+  checkCliFlagParity,
+  checkGhostReferences,
+  checkManifestVersionParity,
+  checkReadmeTrust,
+} from '../checks/drift.mjs';
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.kaira-audit', '.agent-memory', 'coverage']);
+
+function isSkippedRelDir(relDir) {
+  return relDir === '.kaira/reports' || relDir.startsWith('.kaira/reports/');
+}
+
+function matchesExcludedRule(ruleId, excludedPatterns) {
+  for (const pat of excludedPatterns) {
+    if (pat === ruleId) return true;
+    if (pat.endsWith('/*') && ruleId.startsWith(pat.slice(0, -1))) return true;
+  }
+  return false;
+}
+
+function loadBaselineFingerprints(cwd, baselineRel) {
+  const absPath = resolveContainedPath(cwd, baselineRel);
+  if (!absPath) {
+    throw new OperationalError(`Refusing baseline path outside repository root or through symlink: ${baselineRel}`);
+  }
+  if (!fs.existsSync(absPath)) {
+    return new Set();
+  }
+  const st = fs.lstatSync(absPath);
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new OperationalError(`Refusing non-regular or symlinked baseline file: ${baselineRel}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(absPath, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (err) {
+    throw new OperationalError(`Malformed baseline file "${baselineRel}": ${err.message}`);
+  }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
+    !parsed.fingerprints ||
+    typeof parsed.fingerprints !== 'object' ||
+    Array.isArray(parsed.fingerprints)
+  ) {
+    throw new OperationalError(`Invalid baseline schema in "${baselineRel}".`);
+  }
+  return new Set(Object.keys(parsed.fingerprints));
+}
+
+function writeBaselineFile(cwd, baselineRel, findings) {
+  const absPath = resolveContainedPath(cwd, baselineRel);
+  if (!absPath) {
+    throw new OperationalError(`Refusing baseline write outside repository root or through symlink: ${baselineRel}`);
+  }
+  fs.mkdirSync(path.dirname(absPath), { recursive: true });
+  const fingerprints = {};
+  for (const f of findings) {
+    if (f.status === 'skipped') continue;
+    const fp = computeFindingFingerprint(f);
+    fingerprints[fp] = { ruleId: f.ruleId, file: f.file, line: f.line };
+  }
+  const payload = `${JSON.stringify({ schemaVersion: 1, fingerprints }, null, 2)}\n`;
+  fs.writeFileSync(absPath, payload, 'utf8');
+}
 
 function walkFiles(cwd, isIgnored) {
   const results = [];
@@ -45,7 +111,7 @@ function walkFiles(cwd, isIgnored) {
         if (SKIP_DIRS.has(entry.name)) continue;
         const absDir = path.join(currentDir, entry.name);
         const relDir = toPosixPath(path.relative(cwd, absDir));
-        if (isIgnored(`${relDir}/`) || isIgnored(relDir)) continue;
+        if (isSkippedRelDir(relDir) || isIgnored(`${relDir}/`) || isIgnored(relDir)) continue;
         visit(absDir);
       } else if (entry.isFile()) {
         const absFile = path.join(currentDir, entry.name);
@@ -151,7 +217,7 @@ export async function runCheckCommand(
   {
     cwd,
     stdout,
-    version = '0.2.2',
+    version = '0.3.0',
     now,
     probeCommand = defaultProbeCommand,
     execAdapter = defaultExecAdapter,
@@ -165,18 +231,30 @@ export async function runCheckCommand(
       checkWorkflows,
       checkLeaks,
       checkBrandContract,
+      checkGhostReferences,
     ],
-    repoChecks = [checkMatrix, checkLicense, checkDiataxisFolders, checkAdr, checkCodeowners, checkCompliance, checkRepoHygiene],
+    repoChecks = [
+      checkMatrix,
+      checkLicense,
+      checkDiataxisFolders,
+      checkAdr,
+      checkCodeowners,
+      checkCompliance,
+      checkRepoHygiene,
+      checkManifestVersionParity,
+      checkCliFlagParity,
+      checkReadmeTrust,
+    ],
   },
 ) {
   const format = options.format ?? 'text';
   if (!VALID_FORMATS.has(format)) {
     throw new OperationalError(
-      `Unsupported format: ${format}. Expected text, json, or sarif.`,
+      `Unsupported format: ${format}. Expected ${[...VALID_FORMATS].join(', ')}.`,
     );
   }
 
-  const { exists: configExists, config: loadedConfig } = loadConfig(cwd);
+  const { exists: configExists, source: configSource, config: loadedConfig } = loadConfig(cwd);
   const complianceOverride = options.compliance
     ? parseCsvList(options.compliance)
     : loadedConfig.compliance;
@@ -252,7 +330,55 @@ export async function runCheckCommand(
     }),
   );
 
-  const output = formatFindings(findings, { format, version });
-  stdout(`${output}\n`);
-  return resolveExitCode(findings);
+  const excludedPatterns = options['exclude-rules'] ? parseCsvList(options['exclude-rules']) : [];
+  let finalFindings =
+    excludedPatterns.length > 0
+      ? findings.filter((f) => !matchesExcludedRule(f.ruleId, excludedPatterns))
+      : findings;
+
+  const baselineRel =
+    typeof options.baseline === 'string' && options.baseline.trim()
+      ? options.baseline.trim()
+      : effectiveConfig.rules?.baselinePath ?? null;
+
+  if (options['update-baseline']) {
+    const targetBaseline = baselineRel ?? '.kaira/doc-baseline.json';
+    writeBaselineFile(cwd, targetBaseline, finalFindings);
+  } else if (baselineRel) {
+    const knownFps = loadBaselineFingerprints(cwd, baselineRel);
+    if (knownFps.size > 0) {
+      finalFindings = finalFindings.map((f) => {
+        if (f.status === 'skipped') return f;
+        const fp = computeFindingFingerprint(f);
+        if (!knownFps.has(fp)) return f;
+        return {
+          ...f,
+          severity: 'note',
+          message: `[baselined] ${f.message}`,
+        };
+      });
+    }
+  }
+
+  const fallbackFile =
+    configSource ?? (fs.existsSync(path.join(cwd, 'README.md')) ? 'README.md' : '.doc-guard.json');
+
+  const output = formatFindings(finalFindings, {
+    format,
+    version,
+    quietSkipped: Boolean(options['quiet-skipped']),
+    fallbackFile,
+  });
+
+  if (options.out) {
+    const outAbs = resolveContainedPath(cwd, options.out);
+    if (!outAbs) {
+      throw new OperationalError(`Refusing --out path outside repository root or through symlink: ${options.out}`);
+    }
+    fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+    fs.writeFileSync(outAbs, `${output}\n`, 'utf8');
+  } else {
+    stdout(`${output}\n`);
+  }
+  return resolveExitCode(finalFindings);
 }

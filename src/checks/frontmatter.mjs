@@ -224,6 +224,84 @@ export function findMissingRunbookSections(body) {
   });
 }
 
+function checkDiataxisPurityRatio(relFile, quadrant, body, config, findings) {
+  if (config?.rules?.diataxisPurity === false) return;
+  const lines = String(body ?? '').replace(/\r\n/g, '\n').split('\n');
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let nonEmptyBodyLines = 0;
+  let tableLines = 0;
+  let currentTableRows = 0;
+  let maxTableRows = 0;
+  let hasFence = false;
+  let hasList = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      hasFence = true;
+      const ch = fenceMatch[1][0];
+      const len = fenceMatch[1].length;
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+        fenceLen = len;
+        currentTableRows = 0;
+        continue;
+      }
+      if (ch === fenceChar && len >= fenceLen && trimmed === ch.repeat(len)) {
+        inFence = false;
+        fenceChar = '';
+        fenceLen = 0;
+        currentTableRows = 0;
+        continue;
+      }
+    }
+    if (inFence) continue;
+    if (!trimmed) {
+      currentTableRows = 0;
+      continue;
+    }
+    nonEmptyBodyLines++;
+    if (/^[-*+]\s+|^\d+\.\s+/.test(trimmed)) hasList = true;
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      tableLines++;
+      if (!/^\|[\s:|-]+\|$/.test(trimmed)) {
+        currentTableRows++;
+        if (currentTableRows > maxTableRows) maxTableRows = currentTableRows;
+      }
+    } else {
+      currentTableRows = 0;
+    }
+  }
+
+  if (quadrant === 'tutorial' && (maxTableRows > 15 || (nonEmptyBodyLines >= 20 && tableLines / nonEmptyBodyLines > 0.45))) {
+    findings.push(
+      createFinding({
+        ruleId: 'docs/diataxis-purity-ratio',
+        severity: 'warning',
+        message: `Tutorial page "${relFile}" contains heavy reference-table density (${maxTableRows} max table rows); extract exhaustive tables to a Reference page.`,
+        file: relFile,
+        line: 1,
+        remediation: 'Move exhaustive option/parameter tables into a dedicated diataxis: reference page and link to it.',
+      }),
+    );
+  } else if (quadrant === 'reference' && nonEmptyBodyLines >= 15 && tableLines === 0 && !hasFence && !hasList) {
+    findings.push(
+      createFinding({
+        ruleId: 'docs/diataxis-purity-ratio',
+        severity: 'warning',
+        message: `Reference page "${relFile}" has no tables, code blocks, or structured lists (appears to be narrative prose).`,
+        file: relFile,
+        line: 1,
+        remediation: 'Structure reference pages with neutral tables/signatures, or reclassify as diataxis: explanation.',
+      }),
+    );
+  }
+}
+
 /** Validate governed docs/ frontmatter schemas, Diátaxis quadrant purity, and runbook contracts. */
 export function checkFrontmatter({ cwd, config, targetFiles }) {
   const findings = [];
@@ -328,6 +406,10 @@ export function checkFrontmatter({ cwd, config, targetFiles }) {
           }),
         );
       }
+    }
+
+    if (hasDiataxis && VALID_DIATAXIS.includes(data.diataxis)) {
+      checkDiataxisPurityRatio(posix, data.diataxis, body, config, findings);
     }
 
     validateOptionalSharedFields(posix, data, keyLines, findings);

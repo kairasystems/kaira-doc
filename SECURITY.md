@@ -10,7 +10,7 @@ Report security issues privately to the repository maintainer via GitHub Private
 
 | Version | Supported |
 |---|---|
-| `0.1.x` | Yes |
+| `0.3.x` | Yes |
 
 ## Scope & Disclaimer
 

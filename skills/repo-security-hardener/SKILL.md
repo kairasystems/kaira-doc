@@ -34,7 +34,8 @@ Audit repository supply-chain controls, governance locks, advisory instruction s
 
 1. **Run deterministic audit:** Execute `doc-guard check` (and `doc-guard check --compliance cra,soc2` only when opt-in packs are requested) plus `doc-guard doctor --format json` to probe `zizmor` and `actionlint`. Include SBOM/CRA license metadata (`license/*`) and CI dependency-license gates (`dependency-review-action` / `cargo-deny`) while delegating deep SCA to `kaira-audit`.
 2. **Draft minimal hardening diffs** using canonical references & templates:
-   - Governance locks: [CODEOWNERS](../../templates/governance/CODEOWNERS), [areas.yaml](../../templates/governance/areas.yaml), and [SECURITY.md](../../templates/root/SECURITY.md).
+   - Governance & supply-chain locks: [CODEOWNERS](../../templates/governance/CODEOWNERS), [areas.yaml](../../templates/governance/areas.yaml), [SECURITY.md](../../templates/root/SECURITY.md), [dependency-review.yml](../../templates/governance/dependency-review.yml), and [cargo-deny.toml](../../templates/governance/cargo-deny.toml).
+   - Opt-in OpenSSF OSPS Baseline: [OSPS Reference](../../references/compliance/osps.md) (`--compliance osps`, allowed on `oss`/`open-core` public planes).
    - Opt-in EU CRA pack: [CRA Reference](../../references/compliance/cra.md), [CRA Scope & Conformity](../../templates/compliance/cra-scope-and-conformity.md), [CRA Reporting Runbook](../../templates/compliance/cra-reporting.md), [Annex VII Manifest](../../templates/compliance/annex-vii-manifest.json), and [Threat Model](../../templates/compliance/threat-model.md).
    - Opt-in SOC 2 pack: [SOC 2 Reference](../../references/compliance/soc2.md), [SOC 2 Control Map](../../templates/compliance/soc2-control-map.md), and [PR Change-Control Template](../../templates/compliance/PULL_REQUEST_TEMPLATE.md).
 3. **Verify:** Re-run `doc-guard check` (and `--compliance ...` if enabled) and confirm `0` errors.

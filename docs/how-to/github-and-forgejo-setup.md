@@ -1,7 +1,7 @@
 ---
 diataxis: how-to
 owner: "@mikaodell"
-last_reviewed: "2026-12-09"
+last_reviewed: "2026-12-15"
 audience: public
 review_cadence_days: 90
 ---
@@ -36,10 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js 20
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
 
@@ -52,6 +52,20 @@ jobs:
 
 Keep [`.github/dependabot.yml`](../../.github/dependabot.yml) enabled so `github-actions` SHA pins receive automated weekly updates.
 
+## 1b. Consume the Official Composite GitHub Action
+
+Consumer repositories can run `kaira-doc` in one step using the root [`action.yml`](../../action.yml) (pinned to a full 40-character release commit SHA) with SARIF 2.1.0, inline annotations, and `$GITHUB_STEP_SUMMARY`:
+
+```yaml
+- name: Run Kaira Doc
+  uses: kairasystems/kaira-doc@<40-char-release-sha>
+  with:
+    compliance: osps
+    sarif-file: .kaira/reports/doc.sarif.json
+    annotations: "true"
+    step-summary: "true"
+```
+
 ## 2. Protect Governance Paths in `CODEOWNERS`
 
 Keep protected lock entries **last** in [`.github/CODEOWNERS`](../../.github/CODEOWNERS) because `CODEOWNERS` uses last-match-wins semantics. Place `.forgejo/` ownership rules before the final governance lock block:
@@ -63,6 +77,7 @@ Keep protected lock entries **last** in [`.github/CODEOWNERS`](../../.github/COD
 # Governance locks (last-match wins)
 /.github/ @mikaodell
 /.github/workflows/ @mikaodell
+/.docguardignore @mikaodell
 /AGENTS.md @mikaodell
 /CLAUDE.md @mikaodell
 /GEMINI.md @mikaodell
