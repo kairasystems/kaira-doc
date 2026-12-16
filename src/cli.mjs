@@ -12,6 +12,8 @@ import { runCheckCommand } from './commands/check.mjs';
 import { runAdrCommand } from './commands/adr.mjs';
 import { runSyncCommand } from './commands/sync.mjs';
 import { runTemplateCommand } from './commands/template.mjs';
+import { runMcpCommand } from './commands/mcp.mjs';
+import { runVerifyExamplesCommand } from './commands/verify-examples.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_JSON_PATH = path.resolve(__dirname, '../package.json');
@@ -32,6 +34,7 @@ const VALUE_FLAGS = new Set([
   'exclude-rules',
   'baseline',
   'target',
+  'timeout',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
@@ -46,6 +49,7 @@ const BOOLEAN_FLAGS = new Set([
   'llms',
   'check',
   'scaffold',
+  'dry-run',
   'help',
   'version',
 ]);
@@ -76,8 +80,10 @@ export function getHelpText() {
     '  init      Scaffold .doc-guard.json with explicit mode, tier, and languages',
     '  doctor    Report Node runtime, config status, optional adapters, and sibling tools',
     '  adr       Manage Archiving ADRs (new, supersede, index)',
-    '  sync      Compile or verify deterministic AI-ready projections (--llms, --check)',
-    '  template  List or add curated documentation/governance templates (list, add <id>)',
+    '  sync             Compile or verify deterministic AI-ready projections (--llms, --check)',
+    '  template         List or add curated documentation/governance templates (list, add <id>)',
+    '  mcp              Start zero-dep read-only JSON-RPC 2.0 stdio Docs MCP server',
+    '  verify-examples  Run opt-in doc-guard:run code fences in ephemeral temp sandboxes',
     '',
     'Options:',
     '  --format <text|json|sarif|markdown|github>  Output format (default: text)',
@@ -105,6 +111,8 @@ export function getHelpText() {
     '  --date <YYYY-MM-DD>          ADR date override for adr new/supersede',
     '  --status <status>            ADR initial status for adr new',
     '  --supersedes <id>            ADR ID superseded by adr new',
+    '  --timeout <ms>               Per-example timeout (1000..60000) for verify-examples',
+    '  --dry-run                    List doc-guard:run blocks without executing them',
     '  --capabilities               Print kaira-spoke/v1 capability JSON and exit 0',
     '  -h, --help                   Show this help text',
     '  -v, --version                Show CLI version',
@@ -239,6 +247,22 @@ export async function runCli(argv, deps = {}) {
         cwd,
         stdout,
         templatesDir: deps.templatesDir,
+      });
+    }
+
+    if (command === 'mcp') {
+      return await runMcpCommand(options, {
+        cwd,
+        version,
+        stdin: deps.stdin,
+        stdout,
+      });
+    }
+
+    if (command === 'verify-examples') {
+      return runVerifyExamplesCommand(rest, options, {
+        cwd,
+        stdout,
       });
     }
 

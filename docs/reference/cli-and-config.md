@@ -22,6 +22,8 @@ Invocation: `node bin/doc-guard.mjs <command> [options]` (or `doc-guard <command
 | `adr <new\|supersede\|index>` | Create, supersede (archive to `docs/adr/superseded/`), or re-index MADR 4.x ADRs. |
 | `sync [--llms] [--check]` | Compile or verify deterministic `/llms.txt` AI routing index from verified repo docs and active ADRs. |
 | `template <list\|add <id>>` | List curated templates or copy a template into the repository safely (`--target`, `--force`). |
+| `mcp` | Start the zero-dependency read-only JSON-RPC 2.0 stdio Docs MCP server (`list_docs`, `search_docs`, `get_adr`, `get_glossary`). |
+| `verify-examples [file...]` | Opt-in runner executing `doc-guard:run` Markdown fences inside isolated ephemeral `mkdtemp` sandboxes. |
 
 ## CLI Flags
 
@@ -48,6 +50,7 @@ Invocation: `node bin/doc-guard.mjs <command> [options]` (or `doc-guard <command
 | `--compliance <pack,...>` | `check` | Override enabled compliance packs (`cra`, `soc2`, `osps`). |
 | `--llms` / `--check` | `sync` | Generate `/llms.txt` or fail (`exit 1`) on drift without writing. |
 | `--deciders <list>` / `--date <YYYY-MM-DD>` / `--status <status>` / `--supersedes <id>` | `adr` | Metadata overrides for ADR creation or supersession. |
+| `--timeout <ms>` / `--dry-run` | `verify-examples` | Per-example timeout (`1000`..`60000`, default `10000`) or dry-run discovery without execution. |
 | `--capabilities` | global | Emit `kaira-spoke/v1` capability JSON and exit `0`. |
 | `-h`, `--help` | all | Print CLI usage summary. |
 | `-v`, `--version` | all | Print package version. |

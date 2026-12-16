@@ -46,7 +46,7 @@ export function getCapabilitiesPayload(version = '0.3.0') {
       'compliance-osps',
     ],
     formats: ['text', 'json', 'sarif', 'markdown', 'github'],
-    subcommands: ['check', 'init', 'doctor', 'adr', 'sync', 'template'],
+    subcommands: ['check', 'init', 'doctor', 'adr', 'sync', 'template', 'mcp', 'verify-examples'],
   };
 }
 
