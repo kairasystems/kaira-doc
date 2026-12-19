@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/github-header-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/github-header-light.svg" />
+    <img alt="Kaira Doc — MADR 4.x ADRs, doc-guard &amp; Compliance Suite" src="./assets/github-header-light.svg" width="100%" />
+  </picture>
+</p>
+
 # Kaira Doc (`kaira-doc`)
 
 Deterministic documentation, archiving ADR, repository governance, and opt-in compliance suite pairing a zero-dependency `doc-guard` CLI (Node.js `>=20`) with progressive-disclosure `agentskills.io` workflows.
@@ -52,3 +60,7 @@ node scripts/export-skills.mjs --target <repo-dir>
 - [SECURITY.md](SECURITY.md) — Vulnerability reporting policy.
 - [CHANGELOG.md](CHANGELOG.md) — Release history.
 - [LICENSE](LICENSE) — MIT License.
+
+---
+
+*Built by Kaira Systems — 100% MIT open source. Selective architecture reviews & deterministic engineering collaborations: contact@kairasystems.fi*
