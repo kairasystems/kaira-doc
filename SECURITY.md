@@ -1,18 +1,12 @@
 # Security Policy
 
-## Reporting a Vulnerability
-
-Do **not** open public GitHub issues, discussions, or pull requests for suspected security vulnerabilities in `kaira-doc`.
-
-Report security issues privately to the repository maintainer via GitHub Private Vulnerability Reporting or direct maintainer contact, including reproduction steps and affected commit or version.
+Follow the organization-wide private vulnerability reporting policy in [`kairasystems/.github/SECURITY.md`](https://github.com/kairasystems/.github/blob/main/SECURITY.md). Do **not** open public GitHub or Forgejo issues, discussions, or pull requests for suspected vulnerabilities.
 
 ## Supported Versions
 
-| Version | Supported |
-|---|---|
-| `0.1.x` | Yes |
+Only the latest release on `main` is actively supported with security updates.
 
-## Scope & Disclaimer
+## `kaira-doc` Scope & Disclaimer
 
-- `kaira-doc` ships zero runtime npm dependencies and validates advisory files, GitHub Actions workflows, and `CODEOWNERS` locks deterministically.
+- `kaira-doc` ships zero runtime npm dependencies and validates advisory files, GitHub Actions/Forgejo workflows, and `CODEOWNERS` locks deterministically.
 - Opt-in EU CRA and SOC 2 compliance checks and templates support engineering governance only and do **not** constitute formal legal counsel.

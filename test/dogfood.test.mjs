@@ -81,4 +81,40 @@ describe('kaira-doc dogfooding & forge governance verification', () => {
       assert.equal(text.includes('\r\n'), false, `${relPath} must use LF line endings`);
     }
   });
+
+  it('enforces ADR-0001 brand assets, dual-theme README header, and brand rules', () => {
+    const cfg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '.doc-guard.json'), 'utf8'));
+    assert.equal(cfg.rules?.brand?.forbidRoundedRx, true);
+    assert.ok(Array.isArray(cfg.rules?.brand?.forbiddenHex) && cfg.rules.brand.forbiddenHex.length >= 5);
+
+    const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+    assert.match(
+      readme,
+      /<picture>[\s\S]*prefers-color-scheme:\s*dark[\s\S]*github-header-dark\.svg[\s\S]*prefers-color-scheme:\s*light[\s\S]*github-header-light\.svg[\s\S]*<\/picture>/i,
+    );
+
+    const bannedRx = /(?:(?:#|%23)(?:00ff9d|22d3ee|a78bfa|10b981|38bdf8)(?![0-9a-f]))/i;
+    const expectedSvgs = [
+      ['assets/logo.svg', 'daylight'],
+      ['assets/github-header-light.svg', 'daylight'],
+      ['assets/github-header-dark.svg', 'inverted'],
+      ['assets/mark-light.svg', 'daylight'],
+      ['assets/mark-dark.svg', 'inverted'],
+    ];
+    for (const [relSvg, polarity] of expectedSvgs) {
+      const absSvg = path.join(REPO_ROOT, relSvg);
+      assert.ok(fs.existsSync(absSvg), `Missing brand SVG: ${relSvg}`);
+      const svg = fs.readFileSync(absSvg, 'utf8').trim();
+      assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'), `${relSvg} must start with <svg and end with </svg>`);
+      assert.doesNotMatch(svg, bannedRx, `${relSvg} contains banned brand hex`);
+      assert.doesNotMatch(svg, /drop-shadow|filter\s*=|rx\s*=\s*["'][1-9]/i, `${relSvg} violates zero-shadow / 0px corner rule`);
+      const unescapedAmp = svg.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, '');
+      assert.equal(unescapedAmp.includes('&'), false, `${relSvg} contains unescaped '&'`);
+      if (polarity === 'inverted') {
+        assert.ok(svg.includes('#0F172A') && svg.includes('#60A5FA'), `${relSvg} missing Inverted Slate tokens`);
+      } else {
+        assert.ok(svg.includes('#F7F9FB') && svg.includes('#003580'), `${relSvg} missing Daylight Mineral tokens`);
+      }
+    }
+  });
 });
